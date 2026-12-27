@@ -1,0 +1,51 @@
+/* Keep GTK's focus, disabled and high contrast states for every control. */
+.nitro { background: #f2f4f7; color: #1c2633; }
+.nitro.dark { background: #101318; color: #f2f5fa; }
+.nitro headerbar { background: #f9fafb; color: inherit; box-shadow: none; }
+.nitro.dark headerbar { background: #171b21; }
+.nitro .panel {
+    background: #ffffff;
+    border: 1px solid #dfe4ea;
+    border-radius: 16px;
+    padding: 20px;
+}
+.nitro.dark .panel { background: #1b2028; border-color: #2a313c; }
+.nitro.narrow .panel { padding: 14px; }
+.nitro .subtle { color: #526170; }
+.nitro.dark .subtle { color: #a9b5c5; }
+.nitro .aside { font-size: .92em; }
+.nitro .heading { font-size: 1.12em; font-weight: 600; }
+.nitro .device { font-weight: 600; }
+.nitro .reading { font-size: 2em; font-weight: 600; }
+.nitro .unit { font-size: 1.05em; }
+.nitro .figure { font-feature-settings: "tnum"; }
+.nitro .cpu { color: #00698b; }
+.nitro .gpu { color: #007750; }
+.nitro.dark .cpu { color: #57d5f7; }
+.nitro.dark .gpu { color: #51dbab; }
+.nitro .warning { color: #a23821; }
+.nitro.dark .warning { color: #ff9a86; }
+.nitro .control { border-radius: 10px; padding: 10px; }
+.nitro .control:hover { background: alpha(currentColor, .09); }
+.nitro separator { background: alpha(currentColor,.13); }
+.nitro progressbar trough, .nitro progressbar progress { min-height: 5px; border-radius: 4px; }
+.nitro progressbar trough { background: alpha(currentColor, .09); }
+.nitro progressbar progress { background: currentColor; }
+.nitro .preset { padding: 6px 4px; min-width: 32px; }
+.nitro .summary { font-size: .94em; }
+.nitro .notice { padding: 10px 12px; background: alpha(currentColor, .06); border-radius: 10px; }
+.nitro .small-action { min-height: 28px; }
+.nitro .section { margin-top: 4px; }
+.nitro .compact { padding: 8px 12px 12px; }
+.nitro.contrast .panel { border: 2px solid currentColor; }
+.nitro.contrast .subtle { color: inherit; }
+.nitro.contrast .control:checked { outline: 2px solid currentColor; outline-offset: -2px; }
+.nitro progressbar.cpu progress { background: #00698b; }
+.nitro progressbar.gpu progress { background: #007750; }
+.nitro.dark progressbar.cpu progress { background: #57d5f7; }
+.nitro.dark progressbar.gpu progress { background: #51dbab; }
+.nitro .linked button { padding-left: 6px; padding-right: 6px; min-width: 32px; }
+.nitro .control:checked { background: #d7ecf8; }
+.nitro.dark .control:checked { background: #203d51; }
+.nitro .control:checked image { color: #00698b; }
+.nitro.dark .control:checked image { color: #77dcf8; }

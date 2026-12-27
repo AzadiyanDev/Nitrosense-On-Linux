@@ -1,13 +1,29 @@
 [Unit]
-Description=NitroSense Background Hardware & Profile Manager Daemon
-After=systemd-modules-load.service tuned.service multi-user.target
-Wants=tuned.service
+Description=NitroSense cooling and power control
+After=systemd-modules-load.service systemd-logind.service
 
 [Service]
-Type=simple
+Type=dbus
+BusName=org.nitrosense.Control
 ExecStart=/usr/local/bin/nitrosensed
-Restart=always
-RestartSec=3
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+# Keep sysfs writable for ACPI and Acer PWM. ProtectSystem=strict
+# exempts /sys and ProtectControlGroups covers only /sys/fs/cgroup.
+# ProtectKernelTunables=yes would also block the hardware writes.
+ProtectSystem=strict
+ReadWritePaths=/etc/nitrosense
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+UMask=0022
 
 [Install]
 WantedBy=multi-user.target

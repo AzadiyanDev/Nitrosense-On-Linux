@@ -1,740 +1,426 @@
-#!/usr/bin/env python3
-"""
-NitroSense GUI - Modern Libadwaita Interface for Acer Nitro V 15
-Designed for Acer Nitro Gaming Laptops (ANV15-51)
-"""
+#!/usr/bin/python3
+"""NitroSense GTK dashboard. Hardware operations never run on the GTK thread."""
+import logging
 import sys
-import os
-import glob
-import subprocess
-
-sys.path.insert(0, "/usr/local/share/nitrosense")
-from backend import NitroBackend
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Gtk, Adw, GLib, Gio, Gdk
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
-CSS = """
-window.nitrosense-window {
-    background-color: #0b0c10;
-    color: #e2e8f0;
-}
+import client
+from backend import NitroBackend
+from chart import Chart
+from controls import Controls
+from curve import CurveEditor
+from history import History, TemperatureAlert
+from preferences import Preferences
+from widgets import H, V, Details, DevicePanel, box, icon_button, label, reading, segments, title
 
-.nitro-card {
-    background-color: #12151d;
-    border: 1px solid #1f2433;
-    border-radius: 14px;
-    padding: 16px;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
-}
 
-.nitro-card:hover {
-    border-color: #2e354b;
-}
+class Monitor(Gtk.Box):
+    def __init__(self, history, export):
+        super().__init__(orientation=V, spacing=16)
+        self.history = history
+        self.add_css_class("panel")
+        self.minutes = 5
+        self.metric = "temp"
+        self.chart = Chart()
+        self.export = icon_button("document-save-symbolic", "Export visible history as CSV", export)
+        self.append(title("History", self.export))
+        metric, _ = segments({"temp": "°C", "fan_rpm": "RPM"}, self.metric, self._metric)
+        times, _ = segments({5: "5 min", 15: "15 min", 60: "1 h"}, self.minutes, self._range)
+        self.toolbar = box(metric, Gtk.Box(hexpand=True), times)
+        self.append(self.toolbar)
+        self.append(self.chart)
+        self.append(Gtk.Separator())
+        self.stats = {}
+        for key in ("header", "cpu", "gpu"):
+            values = [label(s, "figure summary subtle" if key == "header" else "figure summary",
+                            expand=True, align=1)
+                      for s in (("Min", "Avg", "Peak") if key == "header" else ("—",) * 3)]
+            self.stats[key] = values
+            self.append(box(label("" if key == "header" else key.upper(), key + " device"),
+                            *values, homogeneous=True))
 
-.section-title {
-    font-size: 13px;
-    font-weight: 800;
-    letter-spacing: 1.2px;
-    color: #94a3b8;
-}
+    def _range(self, minutes):
+        self.minutes = minutes
+        self.refresh()
 
-.card-title {
-    font-size: 15px;
-    font-weight: 700;
-    color: #f8fafc;
-}
+    def _metric(self, metric):
+        self.metric = metric
+        self.refresh()
 
-.stat-subtext {
-    font-size: 12px;
-    color: #64748b;
-}
+    def refresh(self):
+        rows = self.history.window(self.minutes)
+        keys = [device + "_" + self.metric for device in ("cpu", "gpu")]
+        self.chart.update(rows, keys, self.minutes)
+        self.export.set_sensitive(bool(rows))
+        for device, key in zip(("cpu", "gpu"), keys):
+            stats = self.history.stats(rows, key) or (None,) * 3
+            for field, value in zip(self.stats[device], stats):
+                field.set_label(reading(value, digits=1 if self.metric == "temp" else 0))
 
-.fan-label {
-    font-size: 26px;
-    font-weight: 800;
-    font-family: monospace;
-    color: #00d2ff;
-}
-
-.fan-label-gpu {
-    font-size: 26px;
-    font-weight: 800;
-    font-family: monospace;
-    color: #10b981;
-}
-
-.temp-badge-cool {
-    font-size: 20px;
-    font-weight: 800;
-    font-family: monospace;
-    color: #10b981;
-}
-
-.temp-badge-warm {
-    font-size: 20px;
-    font-weight: 800;
-    font-family: monospace;
-    color: #f59e0b;
-}
-
-.temp-badge-hot {
-    font-size: 20px;
-    font-weight: 800;
-    font-family: monospace;
-    color: #ef4444;
-}
-
-/* Profile Selector Cards */
-.profile-btn {
-    background-color: #161a24;
-    border: 2px solid #242a3b;
-    border-radius: 12px;
-    padding: 12px 10px;
-    transition: all 180ms ease-in-out;
-}
-
-.profile-btn:hover {
-    background-color: #1c2230;
-    border-color: #3b4560;
-}
-
-.profile-btn-title {
-    font-size: 14px;
-    font-weight: 700;
-    color: #f1f5f9;
-}
-
-.profile-btn-desc {
-    font-size: 11px;
-    color: #94a3b8;
-}
-
-.profile-btn-active {
-    background: linear-gradient(135deg, #991b1b, #dc2626);
-    border: 2px solid #f87171;
-    color: #ffffff;
-    box-shadow: 0 0 18px rgba(239, 68, 68, 0.45);
-}
-
-.profile-btn-active .profile-btn-title,
-.profile-btn-active .profile-btn-desc {
-    color: #ffffff;
-}
-
-/* Fan Mode Buttons */
-.fan-mode-btn {
-    background-color: #161a24;
-    border: 2px solid #242a3b;
-    border-radius: 10px;
-    padding: 12px 8px;
-    font-weight: 700;
-    color: #cbd5e1;
-}
-
-.fan-mode-btn:hover {
-    background-color: #1c2230;
-    border-color: #3b4560;
-}
-
-.fan-mode-auto-active {
-    background: linear-gradient(135deg, #0284c7, #0ea5e9);
-    border: 2px solid #38bdf8;
-    color: #ffffff;
-    box-shadow: 0 0 16px rgba(14, 165, 233, 0.4);
-}
-
-.fan-mode-max-active {
-    background: linear-gradient(135deg, #b91c1c, #ef4444);
-    border: 2px solid #f87171;
-    color: #ffffff;
-    box-shadow: 0 0 18px rgba(239, 68, 68, 0.55);
-}
-
-.fan-mode-custom-active {
-    background: linear-gradient(135deg, #7c3aed, #a855f7);
-    border: 2px solid #c084fc;
-    color: #ffffff;
-    box-shadow: 0 0 16px rgba(168, 85, 247, 0.4);
-}
-
-/* Progress Bars */
-progressbar.nitro-cpu-bar trough {
-    background-color: #1a202c;
-    border-radius: 6px;
-    min-height: 8px;
-}
-progressbar.nitro-cpu-bar progress {
-    background: linear-gradient(90deg, #0284c7, #00d2ff);
-    border-radius: 6px;
-}
-
-progressbar.nitro-gpu-bar trough {
-    background-color: #1a202c;
-    border-radius: 6px;
-    min-height: 8px;
-}
-progressbar.nitro-gpu-bar progress {
-    background: linear-gradient(90deg, #059669, #10b981);
-    border-radius: 6px;
-}
-
-scale.nitro-slider trough {
-    background-color: #1a202c;
-    border-radius: 6px;
-    min-height: 8px;
-}
-scale.nitro-slider highlight {
-    background: linear-gradient(90deg, #7c3aed, #c084fc);
-    border-radius: 6px;
-}
-scale.nitro-slider slider {
-    background-color: #ffffff;
-    border: 2px solid #a855f7;
-    border-radius: 50%;
-    min-width: 18px;
-    min-height: 18px;
-}
-
-.status-pill {
-    background-color: #064e3b;
-    border: 1px solid #059669;
-    border-radius: 12px;
-    padding: 3px 10px;
-    font-size: 11px;
-    font-weight: 700;
-    color: #34d399;
-}
-"""
 
 class NitroSenseWindow(Adw.ApplicationWindow):
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.set_title("NitroSense")
-        self.set_default_size(860, 800)
-        self.add_css_class("nitrosense-window")
-
-        self.backend = NitroBackend()
-        self._is_user_dragging = False
-
-        self._load_css()
-        self._build_ui()
-
-        self.update_stats()
-        GLib.timeout_add(1500, self.update_stats)
-
-    def _load_css(self):
-        provider = Gtk.CssProvider()
-        provider.load_from_data(CSS.encode())
-        Gtk.StyleContext.add_provider_for_display(
-            Gdk.Display.get_default(),
-            provider,
-            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
-        )
-
-    def _build_ui(self):
-        main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self.toast_overlay = Adw.ToastOverlay()
-        self.toast_overlay.set_child(main_box)
-        self.set_content(self.toast_overlay)
-
-        # Header Bar
-        header = Adw.HeaderBar()
-        title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        title_box.set_valign(Gtk.Align.CENTER)
-        
-        main_title = Gtk.Label(label="NitroSense", xalign=0.5)
-        main_title.set_css_classes(["card-title"])
-        
-        sub_title = Gtk.Label(label="Acer Nitro V 15 (ANV15-51)", xalign=0.5)
-        sub_title.set_css_classes(["stat-subtext"])
-        
-        title_box.append(main_title)
-        title_box.append(sub_title)
-        header.set_title_widget(title_box)
-
-        # Right status pill in header
-        self.status_pill = Gtk.Label(label="DAEMON ACTIVE")
-        self.status_pill.add_css_class("status-pill")
-        header.pack_end(self.status_pill)
-        main_box.append(header)
-
-        # Scrollable content
-        scroller = Gtk.ScrolledWindow()
-        scroller.set_vexpand(True)
-        main_box.append(scroller)
-
-        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
-        content.set_margin_top(16)
-        content.set_margin_bottom(24)
-        content.set_margin_start(20)
-        content.set_margin_end(20)
-        scroller.set_child(content)
-
-        # 1. Thermal & Cooling Grid (CPU & GPU)
-        cards_grid = Gtk.Grid(column_spacing=16, row_spacing=16, column_homogeneous=True)
-        content.append(cards_grid)
-
-        self.cpu_card = self._create_cooling_card(
-            title="CPU Thermal & Fan",
-            icon_name="processor-symbolic",
-            is_cpu=True
-        )
-        cards_grid.attach(self.cpu_card, 0, 0, 1, 1)
-
-        self.gpu_card = self._create_cooling_card(
-            title="GPU Thermal & Fan",
-            icon_name="video-display-symbolic",
-            is_cpu=False
-        )
-        cards_grid.attach(self.gpu_card, 1, 0, 1, 1)
-
-        # 2. Operating Thermal Profiles (Whisper, Balanced, Performance, Eco)
-        profile_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        profile_card.add_css_class("nitro-card")
-        content.append(profile_card)
-
-        prof_header_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        prof_icon = Gtk.Image.new_from_icon_name("power-profile-balanced-symbolic")
-        prof_title = Gtk.Label(label="Operating Thermal Profile", xalign=0)
-        prof_title.add_css_class("card-title")
-        prof_header_box.append(prof_icon)
-        prof_header_box.append(prof_title)
-        profile_card.append(prof_header_box)
-
-        prof_desc = Gtk.Label(
-            label="Hardware TDP targets, thermal ceiling, and dynamic cooling response curve.",
-            xalign=0
-        )
-        prof_desc.add_css_class("stat-subtext")
-        profile_card.append(prof_desc)
-
-        btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10, homogeneous=True)
-        btn_box.set_margin_top(6)
-        profile_card.append(btn_box)
-
-        self.btn_quiet = self._create_profile_btn("Whisper", "🍃", "Silent fan profile", "quiet")
-        self.btn_balanced = self._create_profile_btn("Balanced", "⚡", "Dynamic auto curve", "balanced")
-        self.btn_perf = self._create_profile_btn("Performance", "🔥", "Maximum boost & power", "performance")
-        self.btn_eco = self._create_profile_btn("Eco Saver", "🔋", "Battery priority", "eco")
-
-        btn_box.append(self.btn_quiet)
-        btn_box.append(self.btn_balanced)
-        btn_box.append(self.btn_perf)
-        btn_box.append(self.btn_eco)
-
-        self.profile_status_lbl = Gtk.Label(label="Active Profile: Balanced", xalign=0)
-        self.profile_status_lbl.add_css_class("stat-subtext")
-        profile_card.append(self.profile_status_lbl)
-
-        # 3. Fan Speed Control Section (Auto / Max / Custom + Slider)
-        fan_control_card = self._create_fan_control_card()
-        content.append(fan_control_card)
-
-        # 4. Dedicated GPU Card (NVIDIA RTX 3050)
-        self.nv_card = self._create_nvidia_card()
-        content.append(self.nv_card)
-
-        # 5. System & Battery Overview Card
-        sys_card = self._create_system_card()
-        content.append(sys_card)
-
-    def _create_cooling_card(self, title, icon_name, is_cpu):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        box.add_css_class("nitro-card")
-
-        h_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        img = Gtk.Image.new_from_icon_name(icon_name)
-        title_lbl = Gtk.Label(label=title, xalign=0)
-        title_lbl.add_css_class("card-title")
-        h_box.append(img)
-        h_box.append(title_lbl)
-        box.append(h_box)
-
-        fan_header = Gtk.Label(label="FAN ROTATIONAL SPEED", xalign=0)
-        fan_header.add_css_class("stat-subtext")
-        box.append(fan_header)
-
-        fan_val_lbl = Gtk.Label(label="-- RPM", xalign=0)
-        fan_val_lbl.add_css_class("fan-label" if is_cpu else "fan-label-gpu")
-        box.append(fan_val_lbl)
-
-        bar = Gtk.ProgressBar()
-        bar.add_css_class("nitro-cpu-bar" if is_cpu else "nitro-gpu-bar")
-        bar.set_fraction(0.0)
-        box.append(bar)
-
-        stats_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16, homogeneous=True)
-        stats_box.set_margin_top(4)
-        box.append(stats_box)
-
-        temp_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        temp_title = Gtk.Label(label="TEMPERATURE", xalign=0)
-        temp_title.add_css_class("stat-subtext")
-        temp_val = Gtk.Label(label="-- °C", xalign=0)
-        temp_val.add_css_class("temp-badge-cool")
-        temp_box.append(temp_title)
-        temp_box.append(temp_val)
-        stats_box.append(temp_box)
-
-        load_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        load_title = Gtk.Label(label="UTILIZATION", xalign=0)
-        load_title.add_css_class("stat-subtext")
-        load_val = Gtk.Label(label="-- %", xalign=0)
-        load_val.add_css_class("card-title")
-        load_box.append(load_title)
-        load_box.append(load_val)
-        stats_box.append(load_box)
-
-        if is_cpu:
-            self.cpu_fan_lbl = fan_val_lbl
-            self.cpu_fan_bar = bar
-            self.cpu_temp_lbl = temp_val
-            self.cpu_load_lbl = load_val
-        else:
-            self.gpu_fan_lbl = fan_val_lbl
-            self.gpu_fan_bar = bar
-            self.gpu_temp_lbl = temp_val
-            self.gpu_load_lbl = load_val
-
-        return box
-
-    def _create_fan_control_card(self):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-        box.add_css_class("nitro-card")
-
-        h_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        img = Gtk.Image.new_from_icon_name("weather-windy-symbolic")
-        title_lbl = Gtk.Label(label="Fan Speed Control Mode", xalign=0)
-        title_lbl.add_css_class("card-title")
-        h_box.append(img)
-        h_box.append(title_lbl)
-        box.append(h_box)
-
-        sub_desc = Gtk.Label(
-            label="Choose dynamic firmware cooling (Auto), full throttle 100% cooling (Max), or manual slider control (Custom).",
-            xalign=0
-        )
-        sub_desc.add_css_class("stat-subtext")
-        box.append(sub_desc)
-
-        modes_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12, homogeneous=True)
-        box.append(modes_row)
-
-        self.btn_fan_auto = Gtk.Button(label="🔄 Auto Dynamic")
-        self.btn_fan_auto.add_css_class("fan-mode-btn")
-        self.btn_fan_auto.connect("clicked", lambda b: self._on_fan_mode_clicked("auto"))
-        modes_row.append(self.btn_fan_auto)
-
-        self.btn_fan_max = Gtk.Button(label="🚀 Max Full (100%)")
-        self.btn_fan_max.add_css_class("fan-mode-btn")
-        self.btn_fan_max.connect("clicked", lambda b: self._on_fan_mode_clicked("max"))
-        modes_row.append(self.btn_fan_max)
-
-        self.btn_fan_custom = Gtk.Button(label="🎛️ Custom Manual")
-        self.btn_fan_custom.add_css_class("fan-mode-btn")
-        self.btn_fan_custom.connect("clicked", lambda b: self._on_fan_mode_clicked("custom"))
-        modes_row.append(self.btn_fan_custom)
-
-        self.slider_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.slider_box.set_margin_top(6)
-        box.append(self.slider_box)
-
-        slider_header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        slider_title = Gtk.Label(label="Manual Target Speed:", xalign=0)
-        slider_title.add_css_class("card-title")
-        self.slider_val_lbl = Gtk.Label(label="60% (~4800 RPM)", xalign=1)
-        self.slider_val_lbl.set_hexpand(True)
-        self.slider_val_lbl.add_css_class("stat-subtext")
-        slider_header.append(slider_title)
-        slider_header.append(self.slider_val_lbl)
-        self.slider_box.append(slider_header)
-
-        self.fan_slider = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 25, 100, 5)
-        self.fan_slider.add_css_class("nitro-slider")
-        self.fan_slider.set_value(60)
-        self.fan_slider.set_hexpand(True)
-        self.fan_slider.connect("value-changed", self._on_slider_value_changed)
-        self.slider_box.append(self.fan_slider)
-
-        presets_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        presets_row.set_margin_top(4)
-        for pct in [30, 50, 75, 100]:
-            p_btn = Gtk.Button(label=f"{pct}%")
-            p_btn.connect("clicked", lambda b, p=pct: self._on_preset_clicked(p))
-            presets_row.append(p_btn)
-        self.slider_box.append(presets_row)
-
-        return box
-
-    def _on_fan_mode_clicked(self, mode):
-        ok, res = self.backend.set_fan_mode(mode)
-        if ok:
-            title_map = {"auto": "Auto Dynamic", "max": "Max Full Throttle", "custom": "Custom Manual"}
-            toast = Adw.Toast.new(f"Fan Mode: {title_map.get(mode, mode)}")
-            toast.set_timeout(2)
-            self.toast_overlay.add_toast(toast)
-            if mode == "custom":
-                val = int(self.fan_slider.get_value())
-                self.backend.set_fan_speed(val)
-            self.update_stats()
-
-    def _on_slider_value_changed(self, scale):
-        pct = int(scale.get_value())
-        rpm_est = int(round(1800 + (pct / 100.0) * (7800 - 1800)))
-        self.slider_val_lbl.set_label(f"{pct}% (~{rpm_est} RPM)")
-        self.backend.set_fan_speed(pct)
-
-    def _on_preset_clicked(self, pct):
-        self.fan_slider.set_value(pct)
-        self.backend.set_fan_speed(pct)
-
-    def _create_profile_btn(self, title, emoji, subtitle, key):
-        btn = Gtk.Button()
-        btn.add_css_class("profile-btn")
-        
-        b_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        b_box.set_margin_top(6)
-        b_box.set_margin_bottom(6)
-        b_box.set_margin_start(4)
-        b_box.set_margin_end(4)
-
-        icon_lbl = Gtk.Label(label=emoji)
-        name_lbl = Gtk.Label(label=title)
-        name_lbl.add_css_class("profile-btn-title")
-        sub_lbl = Gtk.Label(label=subtitle)
-        sub_lbl.add_css_class("profile-btn-desc")
-
-        b_box.append(icon_lbl)
-        b_box.append(name_lbl)
-        b_box.append(sub_lbl)
-        btn.set_child(b_box)
-
-        btn.connect("clicked", lambda b: self._on_profile_clicked(key, title))
-        return btn
-
-    def _on_profile_clicked(self, key, title):
-        ok, res = self.backend.set_platform_profile(key)
-        if ok:
-            toast = Adw.Toast.new(f"Switched to {title} Mode")
-            toast.set_timeout(2)
-            self.toast_overlay.add_toast(toast)
-            self.update_stats()
-        else:
-            toast = Adw.Toast.new(f"Error: {res}")
-            self.toast_overlay.add_toast(toast)
-
-    def _create_nvidia_card(self):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        box.add_css_class("nitro-card")
-
-        h_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        img = Gtk.Image.new_from_icon_name("video-display-symbolic")
-        title_lbl = Gtk.Label(label="NVIDIA Dedicated GPU Telemetry", xalign=0)
-        title_lbl.add_css_class("card-title")
-        h_box.append(img)
-        h_box.append(title_lbl)
-        box.append(h_box)
-
-        stats_grid = Gtk.Grid(column_spacing=16, row_spacing=6, column_homogeneous=True)
-        box.append(stats_grid)
-
-        vram_title = Gtk.Label(label="VRAM Allocation", xalign=0)
-        vram_title.add_css_class("stat-subtext")
-        stats_grid.attach(vram_title, 0, 0, 1, 1)
-
-        self.nv_vram_lbl = Gtk.Label(label="-- / 6144 MB", xalign=1)
-        self.nv_vram_lbl.add_css_class("stat-subtext")
-        stats_grid.attach(self.nv_vram_lbl, 1, 0, 1, 1)
-
-        self.nv_vram_bar = Gtk.ProgressBar()
-        self.nv_vram_bar.add_css_class("nitro-gpu-bar")
-        stats_grid.attach(self.nv_vram_bar, 0, 1, 2, 1)
-
-        pwr_title = Gtk.Label(label="Power Consumption", xalign=0)
-        pwr_title.add_css_class("stat-subtext")
-        stats_grid.attach(pwr_title, 0, 2, 1, 1)
-
-        self.nv_pwr_lbl = Gtk.Label(label="-- W", xalign=1)
-        self.nv_pwr_lbl.add_css_class("card-title")
-        stats_grid.attach(self.nv_pwr_lbl, 1, 2, 1, 1)
-
-        self.nv_clock_lbl = Gtk.Label(label="Clocks: -- MHz Core / -- MHz Mem", xalign=0)
-        self.nv_clock_lbl.add_css_class("stat-subtext")
-        stats_grid.attach(self.nv_clock_lbl, 0, 3, 2, 1)
-
-        return box
-
-    def _create_system_card(self):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        box.add_css_class("nitro-card")
-
-        h_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        img = Gtk.Image.new_from_icon_name("battery-level-80-charging-symbolic")
-        title_lbl = Gtk.Label(label="System & Battery Telemetry", xalign=0)
-        title_lbl.add_css_class("card-title")
-        h_box.append(img)
-        h_box.append(title_lbl)
-        box.append(h_box)
-
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=20, homogeneous=True)
-        box.append(row)
-
-        mem_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        mem_h = Gtk.Label(label="RAM USAGE", xalign=0)
-        mem_h.add_css_class("stat-subtext")
-        self.ram_lbl = Gtk.Label(label="-- %", xalign=0)
-        self.ram_lbl.add_css_class("card-title")
-        mem_box.append(mem_h)
-        mem_box.append(self.ram_lbl)
-        row.append(mem_box)
-
-        bat_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        bat_h = Gtk.Label(label="BATTERY STATUS", xalign=0)
-        bat_h.add_css_class("stat-subtext")
-        self.bat_lbl = Gtk.Label(label="-- %", xalign=0)
-        self.bat_lbl.add_css_class("card-title")
-        bat_box.append(bat_h)
-        bat_box.append(self.bat_lbl)
-        row.append(bat_box)
-
-        drv_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        drv_h = Gtk.Label(label="INTERFACE DRIVER", xalign=0)
-        drv_h.add_css_class("stat-subtext")
-        self.drv_lbl = Gtk.Label(label="acer_wmi (Predator v4 + PWM)", xalign=0)
-        self.drv_lbl.add_css_class("card-title")
-        drv_box.append(drv_h)
-        drv_box.append(self.drv_lbl)
-        row.append(drv_box)
-
-        return box
-
-    def _set_temp_class(self, label, temp):
-        label.remove_css_class("temp-badge-cool")
-        label.remove_css_class("temp-badge-warm")
-        label.remove_css_class("temp-badge-hot")
-        if temp < 55:
-            label.add_css_class("temp-badge-cool")
-        elif temp < 75:
-            label.add_css_class("temp-badge-warm")
-        else:
-            label.add_css_class("temp-badge-hot")
-
-    def update_stats(self):
-        try:
-            m = self.backend.get_all_metrics()
-
-            # CPU
-            cfan = m.get("cpu_fan_rpm", 0)
-            self.cpu_fan_lbl.set_label(f"{cfan} RPM")
-            self.cpu_fan_bar.set_fraction(min(1.0, cfan / 8000.0) if cfan > 0 else 0.0)
-            ctemp = m.get("cpu_temp", 0.0)
-            self.cpu_temp_lbl.set_label(f"{ctemp:.1f} °C")
-            self._set_temp_class(self.cpu_temp_lbl, ctemp)
-            cutil = m.get("cpu_util", 0.0)
-            self.cpu_load_lbl.set_label(f"{cutil:.1f} %")
-
-            # GPU
-            gfan = m.get("gpu_fan_rpm", 0)
-            self.gpu_fan_lbl.set_label(f"{gfan} RPM")
-            self.gpu_fan_bar.set_fraction(min(1.0, gfan / 8000.0) if gfan > 0 else 0.0)
-            gtemp = m.get("gpu_temp", 0.0)
-            self.gpu_temp_lbl.set_label(f"{gtemp:.1f} °C")
-            self._set_temp_class(self.gpu_temp_lbl, gtemp)
-            gutil = m.get("nvidia", {}).get("utilization", 0)
-            self.gpu_load_lbl.set_label(f"{gutil} %")
-
-            # Fan Mode Highlighting
-            cur_fan_mode = m.get("fan_mode", "auto")
-            self.btn_fan_auto.remove_css_class("fan-mode-auto-active")
-            self.btn_fan_max.remove_css_class("fan-mode-max-active")
-            self.btn_fan_custom.remove_css_class("fan-mode-custom-active")
-
-            if cur_fan_mode == "auto":
-                self.btn_fan_auto.add_css_class("fan-mode-auto-active")
-                self.slider_box.set_opacity(0.35)
-                self.fan_slider.set_sensitive(False)
-            elif cur_fan_mode == "max":
-                self.btn_fan_max.add_css_class("fan-mode-max-active")
-                self.slider_box.set_opacity(0.35)
-                self.fan_slider.set_sensitive(False)
-            elif cur_fan_mode == "custom":
-                self.btn_fan_custom.add_css_class("fan-mode-custom-active")
-                self.slider_box.set_opacity(1.0)
-                self.fan_slider.set_sensitive(True)
-
-            # NVIDIA
-            nv = m.get("nvidia", {})
-            if nv.get("available", False):
-                used_mb = nv.get("mem_used", 0)
-                tot_mb = nv.get("mem_total", 6144)
-                self.nv_vram_lbl.set_label(f"{used_mb} MB / {tot_mb} MB")
-                self.nv_vram_bar.set_fraction(min(1.0, used_mb / tot_mb) if tot_mb > 0 else 0.0)
-                pwr = nv.get("power", 0.0)
-                self.nv_pwr_lbl.set_label(f"{pwr:.1f} W")
-                cg = nv.get("clock_graphics", 0)
-                cm = nv.get("clock_memory", 0)
-                self.nv_clock_lbl.set_label(f"Clocks: {cg} MHz Core / {cm} MHz VRAM")
-
-            # System
-            m_used = m.get("mem_used_mb", 0)
-            m_tot = m.get("mem_total_mb", 0)
-            m_pct = m.get("mem_util", 0.0)
-            self.ram_lbl.set_label(f"{m_used} MB / {m_tot} MB ({m_pct:.0f}%)")
-
-            bat = m.get("battery", {})
-            if bat.get("present", False):
-                cap = bat.get("capacity", 0)
-                st = bat.get("status", "Unknown")
-                hlth = bat.get("health_pct", 100)
-                self.bat_lbl.set_label(f"{cap}% ({st}) • {hlth}% Health")
-
-            # Daemon Status
-            d_ok = m.get("daemon_active", False)
-            if d_ok:
-                self.status_pill.set_label("DAEMON ACTIVE")
-                self.status_pill.remove_css_class("temp-badge-warm")
-                self.status_pill.add_css_class("status-pill")
-            else:
-                self.status_pill.set_label("STANDALONE")
-
-            # Profile state
-            active_prof = m.get("profile", {}).get("raw", "balanced")
-            display_prof = m.get("profile", {}).get("display", "Balanced")
-            self.profile_status_lbl.set_label(f"Active Profile: {display_prof} ({active_prof})")
-
-            btn_map = [
-                (self.btn_quiet, "quiet"),
-                (self.btn_balanced, "balanced"),
-                (self.btn_perf, "balanced-performance"),
-                (self.btn_eco, "low-power")
-            ]
-            for btn, k in btn_map:
-                if active_prof == k:
-                    btn.add_css_class("profile-btn-active")
-                else:
-                    btn.remove_css_class("profile-btn-active")
-
-        except Exception as e:
-            print("Error updating stats:", e)
-
+    def __init__(self, application=None, backend=None, controller=client, preferences_path=None):
+        super().__init__(application=application, title="NitroSense", default_width=1140,
+                         default_height=772)
+        self.backend = backend
+        self.controller = controller
+        self.pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="nitro")
+        self.closed = self.sampling = self.pending = self.online = False
+        self.generation = 0
+        self.timer = 0
+        self.history = History()
+        self.alerts = {name: TemperatureAlert() for name in ("CPU", "GPU")}
+        self.add_css_class("nitro")
+        self.overlay = Adw.ToastOverlay()
+        self.set_content(self.overlay)
+        self.stack = Gtk.Stack(vexpand=True, hhomogeneous=False, vhomogeneous=False)
+        self.back = icon_button("go-previous-symbolic", "Dashboard", lambda _: self.show_page("home"))
+        self.settings = icon_button("emblem-system-symbolic", "Settings and power rules",
+                                    lambda _: self.show_page("settings"))
+        self.details_btn = icon_button("view-list-symbolic", "Hardware details",
+                                       lambda _: self.show_page("details"))
+        self.mini = icon_button("view-restore-symbolic", "Compact monitor",
+                                lambda _: self.show_page("compact"))
+        self.name = label("NitroSense", "device")
+        self.model = label("", "subtle aside")
+        self.header = Adw.HeaderBar()
+        self.header.set_title_widget(box(self.name, self.model, vertical=True, gap=0))
+        self.header.pack_start(self.back)
+        self.header.pack_start(self.mini)
+        self.header.pack_end(self.settings)
+        self.header.pack_end(self.details_btn)
+        self.status = label("Connecting…", "subtle aside", True)
+        self.power = label("", "subtle aside")
+        self.banner = label("", "notice", wrap=True)
+        self.banner.set_visible(False)
+        self.overlay.set_child(box(self.header, self.stack, vertical=True, gap=0))
+        self.panels = [DevicePanel(key) for key in ("cpu", "gpu")]
+        self.devices = box(*self.panels, gap=16, homogeneous=True)
+        self.monitor = Monitor(self.history, self.export_csv)
+        self.prefs = Preferences(self.submit, self.toast, preferences_path)
+        self.controls = Controls(self.submit, lambda: self.show_page("settings"), self.toast,
+                                 self.prefs.path.with_name("fan-presets.json"))
+        self.controls.set_hexpand(False)
+        self.controls.set_sensitive(False)
+        self.overview = Details("System", {"mem": "Memory", "power": "GPU power", "bat": "Battery"})
+        self.controls.append(self.overview)
+        self.left = box(self.devices, self.monitor, vertical=True, gap=16, hexpand=True)
+        self.controls.set_valign(Gtk.Align.START)
+        self.columns = Gtk.Grid(row_spacing=16, column_spacing=20)
+        self.columns.attach(self.left, 0, 0, 1, 1)
+        self.columns.attach(self.controls, 1, 0, 1, 1)
+        self.home = box(box(self.status, self.power), self.banner, self.columns,
+                        vertical=True, gap=16)
+        self.scroller = self._page("home", self.home, 1440)
+        self._page("settings", self.prefs, 660)
+        self.curve = CurveEditor(self.toast, self.prefs.path.with_name("curves.json"))
+        self._page("curve", self.curve, 720)
+        simulator = Gtk.Button(label="Fan curve simulator")
+        simulator.connect("clicked", lambda b: self.show_page("curve"))
+        self.prefs.append(simulator)
+        self._build_details()
+        self.compact_fields = []
+        compact = box(vertical=True, style="compact")
+        for device in ("CPU", "GPU"):
+            temp, rpm = label("—", "figure device", True, align=1), label("—", "figure", True, align=1)
+            compact.append(box(label(device, device.lower() + " device"), temp, rpm, homogeneous=True))
+            self.compact_fields.append((temp, rpm))
+        self.stack.add_named(compact, "compact")
+        self.show_page("home")
+        self.style = Adw.StyleManager.get_default()
+        self.style_ids = [self.style.connect("notify::" + prop, self._appearance)
+                          for prop in ("dark", "high-contrast")]
+        self._appearance()
+        self._layout = None
+        self.scroller.get_hadjustment().connect("changed", self._schedule_resize)
+        self._resize_queued = False
+        self._resize()
+        self.connect("map", self._mapped)
+        self.connect("unmap", self._unmapped)
+        self.connect("close-request", self.close_monitor)
+
+    def _page(self, key, content, width):
+        clamp = Adw.Clamp(maximum_size=width, tightening_threshold=int(width * .86))
+        clamp.set_child(content)
+        for side in ("start", "end", "top", "bottom"):
+            getattr(content, "set_margin_" + side)(20)
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.EXTERNAL)
+        scroll.set_child(clamp)
+        self.stack.add_named(scroll, key)
+        return scroll
+
+    def _appearance(self, *_):
+        for style, enabled in (("dark", self.style.get_dark()), ("contrast", self.style.get_high_contrast())):
+            (self.add_css_class if enabled else self.remove_css_class)(style)
+        self.monitor.chart.queue_draw()
+        self.curve.plot.queue_draw()
+
+    def _schedule_resize(self, *_):
+        # Never change a size request during allocation of the scrolled child.
+        if not self._resize_queued:
+            self._resize_queued = True
+            GLib.idle_add(self._resize)
+
+    def _resize(self, *_):
+        self._resize_queued = False
+        if self.closed:
+            return
+        width = self.scroller.get_width() or 1140
+        font = self.get_pango_context().get_font_description()
+        base = 14.67 if font.get_size_is_absolute() else 11
+        font_scale = max(1, font.get_size() / 1024 / base)
+        narrow = width < 768 * font_scale
+        wide = width >= 1025 * font_scale
+        if self._layout == (width, font_scale):
+            return
+        self._layout = (width, font_scale)
+        if wide and self.monitor.get_parent() == self.home:
+            self.home.remove(self.monitor)
+            self.left.append(self.monitor)
+        elif not wide and self.monitor.get_parent() == self.left:
+            self.left.remove(self.monitor)
+            self.home.append(self.monitor)
+        self.controls.arrange(1 if wide or width < 400 * font_scale else 2 if narrow else 4)
+        position = self.columns.get_layout_manager().get_layout_child(self.controls)
+        position.set_column(int(wide))
+        position.set_row(int(not wide))
+        self.devices.set_orientation(V if narrow else H)
+        self.controls.set_size_request(min(472, int(width * .36)) if wide else -1, -1)
+        self.columns.set_column_spacing(24 if width >= 1280 else 16)
+        self.monitor.toolbar.set_orientation(V if width < 520 * font_scale else H)
+        self.monitor.toolbar.get_first_child().get_next_sibling().set_visible(
+            self.monitor.toolbar.get_orientation() == H)
+        (self.add_css_class if narrow else self.remove_css_class)("narrow")
+        for side in ("start", "end"):
+            getattr(self.home, "set_margin_" + side)(16 if narrow else 24 if width < 1280 else 32)
+
+    def _build_details(self):
+        self.system = Details("System", {"model": "Device", "cpu_model": "CPU", "freq": "Frequency",
+                                          "gov": "Governor", "ram": "Memory"})
+        self.gpu = Details("Graphics", {"name": "GPU", "driver": "Driver", "vram": "VRAM",
+                                         "power": "Power", "core": "Core clock", "mem": "Memory clock"})
+        self.battery = Details("Battery", {"capacity": "Charge", "status": "Status",
+                                           "health": "Health", "cycles": "Cycles"})
+        self.diagnostic = Details("Diagnostics", {"service": "Service", "profile": "ACPI profile",
+            "fan": "Fan mode", "cpu": "CPU target", "gpu": "GPU target", "error": "Last service error"})
+        self._page("details", box(self.system, self.gpu, self.battery, self.diagnostic,
+                                 vertical=True, gap=16), 740)
+
+    def show_page(self, page):
+        previous = self.stack.get_visible_child_name()
+        home = page == "home"
+        self.stack.set_visible_child_name(page)
+        self.name.set_label({"home": "NitroSense", "settings": "Settings", "details": "Hardware",
+                             "compact": "NitroSense", "curve": "Fan curve simulator"}[page])
+        self.model.set_visible(home)
+        self.back.set_visible(not home)
+        for button in (self.mini, self.settings, self.details_btn):
+            button.set_visible(home)
+        if page == "compact":
+            self.full_size = (self.get_width(), self.get_height(), self.is_maximized())
+            if self.full_size[2]:
+                self.unmaximize()
+            self.set_default_size(360, 140)
+        elif previous == "compact":
+            w, h, maximized = self.full_size
+            self.set_default_size(w, h)
+            if maximized:
+                self.maximize()
+
+    def toast(self, text):
+        toast = Adw.Toast.new(GLib.markup_escape_text(text))
+        toast.set_timeout(4)
+        self.overlay.add_toast(toast)
+
+    def _mapped(self, *_):
+        if not self.timer and not self.closed:
+            self.sample()
+            self.timer = GLib.timeout_add(1000, self.sample)
+
+    def _unmapped(self, *_):
+        if self.timer:
+            GLib.source_remove(self.timer)
+            self.timer = 0
+
+    def close_monitor(self, *_):
+        if self.pending:
+            self.toast("Complete or cancel the authorization before closing.")
+            return True
+        if not self.closed:
+            self.closed = True
+            self._unmapped()
+            for handler in self.style_ids:
+                self.style.disconnect(handler)
+            self.pool.shutdown(wait=False, cancel_futures=True)
+        return False
+
+    def _collect(self):
+        if self.backend is None:
+            self.backend = NitroBackend()
+        state = self.controller.get_state()
+        return self.backend.get_all_metrics(state), bool(state)
+
+    def sample(self):
+        if self.closed:
+            return GLib.SOURCE_REMOVE
+        surface = self.get_surface()
+        if surface and surface.get_state() & Gdk.ToplevelState.MINIMIZED:
+            return GLib.SOURCE_CONTINUE
+        if not self.sampling:
+            self.sampling = True
+            generation = self.generation
+            self.pool.submit(self._collect).add_done_callback(
+                lambda result: GLib.idle_add(self._sampled, result, generation))
         return GLib.SOURCE_CONTINUE
+
+    def _sampled(self, result, generation):
+        self.sampling = False
+        if self.closed:
+            return
+        if generation != self.generation:
+            self.sample()
+            return
+        try:
+            metrics, online = result.result()
+        except Exception:
+            logging.exception("Could not read sensors")
+            self.update_stats({}, False, "Sensor read failed. Retrying…")
+            return
+        self.update_stats(metrics, online)
+
+    def submit(self, request):
+        if self.pending or self.closed or not self.online:
+            return
+        self.pending = True
+        self.generation += 1
+        self.controls.set_sensitive(False)
+        self.prefs.rule_panel.set_sensitive(False)
+        self.status.set_label("Applying changes…")
+        self.pool.submit(self.controller.apply, request).add_done_callback(
+            lambda result: GLib.idle_add(self._applied, result))
+
+    def _applied(self, result):
+        if self.closed:
+            return
+        self.pending = False
+        self.generation += 1
+        self.controls.drafting = False
+        self.controls._last_targets = None
+        self.prefs.rule_state = None
+        try:
+            ok, message = result.result()
+        except Exception:
+            logging.exception("Control request failed")
+            ok, message = False, "Could not apply changes."
+        self.toast(message if ok else "Failed: " + message)
+        self.sample()
+
+    def update_stats(self, m, online, error=""):
+        self.online = online
+        self.model.set_label(m.get("model") or "")
+        profile = (m.get("profile") or {}).get("display")
+        power = {"ac": "Plugged in", "battery": "On battery"}.get(m.get("power_source"))
+        self.power.set_label("  ·  ".join(filter(None, (power, profile))))
+        if not self.pending:
+            self.status.set_label("Service connected" if online else "Read only")
+            self.controls.set_sensitive(True)
+            self.controls.update(m, online)
+            self.prefs.update(m, online)
+        message = error or (m.get("last_error") if online else
+                            "Monitoring only. Start nitrosensed.service to enable controls.")
+        self.banner.set_visible(bool(message))
+        self.banner.set_label(message or "")
+        for panel, fields in zip(self.panels, self.compact_fields):
+            panel.update(m)
+            temp = m.get(panel.key + "_temp")
+            fields[0].set_label(reading(temp, " °C", 1))
+            fields[1].set_label(reading(m.get(panel.key + "_fan_rpm"), " RPM"))
+            self._check_alert(panel.key.upper(), temp)
+        self.history.append(m)
+        self.monitor.refresh()
+        self.curve.update(m)
+        self._update_details(m, online)
+
+    def _check_alert(self, device, value):
+        alert = self.alerts[device]
+        threshold = self.prefs.threshold.get_value_as_int()
+        enabled = self.prefs.alerts.get_active()
+        hot = enabled and value is not None and value >= threshold
+        panel = self.panels[0 if device == "CPU" else 1]
+        (panel.temp.add_css_class if hot else panel.temp.remove_css_class)("warning")
+        if not enabled:
+            alert.reset()
+        elif alert.update(value, threshold, time.monotonic()):
+            message = f"{device} temperature reached {value:.1f} °C"
+            self.toast(message)
+            if self.get_application():
+                notification = Gio.Notification.new("NitroSense")
+                notification.set_body(message)
+                self.get_application().send_notification("heat-" + device, notification)
+
+    def _update_details(self, m, online):
+        nv, bat = m.get("nvidia") or {}, m.get("battery") or {}
+        self.overview.update(dict(mem=reading(m.get("mem_util"), "%"),
+                                  power=reading(nv.get("power"), " W", 1),
+                                  bat=reading(bat.get("capacity"), "%")))
+        def usage(used, total):
+            return "—" if used is None or total is None else f"{used:,} / {total:,} MiB"
+        self.system.update(dict(model=m.get("model"), cpu_model=m.get("cpu_model"),
+            freq=reading(m.get("cpu_freq_ghz"), " GHz", 2), gov=m.get("cpu_governor"),
+            ram=usage(m.get("mem_used_mb"), m.get("mem_total_mb"))))
+        self.gpu.update(dict(name=nv.get("name"), driver=nv.get("driver"),
+            vram=usage(nv.get("mem_used"), nv.get("mem_total")), power=reading(nv.get("power"), " W", 1),
+            core=reading(nv.get("clock_graphics"), " MHz"), mem=reading(nv.get("clock_memory"), " MHz")))
+        self.battery.update(dict(capacity=reading(bat.get("capacity"), "%"), status=bat.get("status"),
+            health=reading(bat.get("health_pct"), "%"), cycles=reading(bat.get("cycle_count"))))
+        self.diagnostic.update(dict(service="Connected" if online else "Unavailable",
+            profile=(m.get("profile") or {}).get("raw"), fan=m.get("fan_mode"),
+            cpu=reading(m.get("cpu_pwm_pct"), "%"), gpu=reading(m.get("gpu_pwm_pct"), "%"),
+            error=m.get("last_error")))
+
+    def export_csv(self, *_):
+        rows = self.history.window(self.monitor.minutes)
+        dialog = Gtk.FileChooserNative.new("Export history", self, Gtk.FileChooserAction.SAVE, "Save", "Cancel")
+        dialog.set_current_name("nitrosense-history.csv")
+        def chosen(chooser, response):
+            if response == Gtk.ResponseType.ACCEPT:
+                path = chooser.get_file().get_path()
+                try:
+                    if not path:
+                        raise ValueError
+                    with open(path, "w", encoding="utf-8", newline="") as stream:
+                        History.export(rows, stream)
+                    self.toast("History exported")
+                except (OSError, ValueError):
+                    self.toast("Could not save CSV. Choose a writable local folder.")
+            chooser.destroy()
+        dialog.connect("response", chosen)
+        dialog.show()
+
 
 class NitroSenseApp(Adw.Application):
     def __init__(self):
-        super().__init__(
-            application_id="com.acer.nitrosense",
-            flags=Gio.ApplicationFlags.FLAGS_NONE
-        )
+        super().__init__(application_id="com.acer.nitrosense")
+
+    def do_startup(self):
+        Adw.Application.do_startup(self)
+        Gtk.Window.set_default_icon_name("nitrosense")
+        provider = Gtk.CssProvider()
+        provider.load_from_path(str(Path(__file__).with_name("style.css")))
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), provider,
+                                                Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
     def do_activate(self):
-        win = self.props.active_window
-        if not win:
-            win = NitroSenseWindow(application=self)
+        win = self.props.active_window or NitroSenseWindow(application=self)
         win.present()
 
+
 if __name__ == "__main__":
-    app = NitroSenseApp()
-    app.run(sys.argv)
+    sys.exit(NitroSenseApp().run(sys.argv))

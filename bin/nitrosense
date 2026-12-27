@@ -1,175 +1,215 @@
-#!/usr/bin/env python3
-"""
-NitroSense CLI & Controller for Acer Nitro V 15
-"""
-import sys
-import os
-import time
+#!/usr/bin/python3
+"""Display local telemetry and send control requests to nitrosensed."""
 import argparse
+import json
+import os
+from pathlib import Path
+import sys
+import time
 
-sys.path.insert(0, "/usr/local/share/nitrosense")
+ROOT = Path(__file__).resolve().parents[1]
+APP_DIR = ROOT / "share/nitrosense"
+if not APP_DIR.is_dir() and (ROOT / "src/client.py").is_file():
+    APP_DIR = ROOT / "src"
+sys.path.insert(0, str(APP_DIR))
+import client
 from backend import NitroBackend
 
-# ANSI color codes
-BOLD = "\033[1m"
-RESET = "\033[0m"
-RED = "\033[38;5;196m"
-GREEN = "\033[38;5;46m"
-YELLOW = "\033[38;5;220m"
-CYAN = "\033[38;5;51m"
-BLUE = "\033[38;5;39m"
-PURPLE = "\033[38;5;177m"
-GRAY = "\033[38;5;244m"
-DARK = "\033[38;5;238m"
 
-def render_bar(val, max_val, length=18, color=CYAN):
-    ratio = min(1.0, max(0.0, val / max_val))
-    filled = int(round(length * ratio))
-    empty = length - filled
-    char = "━"
-    return f"{color}{char * filled}{DARK}{char * empty}{RESET}"
+PROFILES = {
+    "quiet": "quiet", "whisper": "quiet", "balanced": "balanced",
+    "performance": "performance", "perf": "performance", "eco": "eco",
+}
+COMMANDS = ("status", "watch", "doctor", "get-profile", "gui", "apply-saved",
+            "auto", "max", "fan", "rules", *PROFILES)
 
-def get_temp_color(temp):
-    if temp < 55:
-        return GREEN
-    elif temp < 75:
-        return YELLOW
-    return RED
 
-def print_dashboard(backend):
-    m = backend.get_all_metrics()
-    cfan = m["cpu_fan_rpm"]
-    gfan = m["gpu_fan_rpm"]
-    ctemp = m["cpu_temp"]
-    gtemp = m["gpu_temp"]
-    prof = m["profile"]["display"]
-    prof_raw = m["profile"]["raw"]
-    fan_mode = m.get("fan_mode", "auto").upper()
-    nv = m["nvidia"]
-    bat = m["battery"]
+def parse_args(argv):
+    parser = argparse.ArgumentParser(
+        description="NitroSense thermal monitor and controls.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""Examples:
+  nitrosense watch --json          Stream one JSON sample per line
+  nitrosense doctor                Check control availability without changing settings
+  nitrosense fan 55                Set both fans to 55% (range 25–100)
+  nitrosense fan 55 65             Set CPU and GPU separately if supported
+  nitrosense rules performance eco Use Performance on AC and Eco on battery
+  nitrosense rules off off         Disable both rules (use off for either source)""",
+    )
+    parser.add_argument("command", nargs="?", type=str.lower, choices=COMMANDS, default="status")
+    parser.add_argument("values", nargs="*", metavar="VALUE")
+    parser.add_argument("--json", action="store_true", help="Print machine-readable results")
+    parser.add_argument("-w", "--watch", action="store_true", help="Repeat status until interrupted")
+    args = parser.parse_args(argv)
+    if args.watch:
+        if args.command not in ("status", "watch"):
+            parser.error("--watch can only be used with status")
+        args.command = "watch"
+    if args.command == "gui" and args.json:
+        parser.error("--json cannot be used with gui")
 
-    out = []
-    out.append(f"{RED}{BOLD}╔════════════════════════════════════════════════════════════════╗{RESET}")
-    out.append(f"{RED}{BOLD}║                   ACER NITRO V 15 (ANV15-51)                   ║{RESET}")
-    out.append(f"{RED}{BOLD}║                          NITROSENSE                            ║{RESET}")
-    out.append(f"{RED}{BOLD}╠════════════════════════════════════════════════════════════════╣{RESET}")
-
-    # Fans row
-    f_mode_col = CYAN if fan_mode == "AUTO" else (RED if fan_mode == "MAX" else PURPLE)
-    out.append(f"║ {BOLD}COOLING & FANS{RESET}  {GRAY}[Mode: {f_mode_col}{BOLD}{fan_mode}{RESET}{GRAY}]{RESET}                                   ║")
-    cbar = render_bar(cfan, 8000, 18, CYAN)
-    gbar = render_bar(gfan, 8000, 18, BLUE)
-    out.append(f"║   CPU Fan: {CYAN}{BOLD}{cfan:4d} RPM{RESET} {cbar}  (Max ~8000)   ║")
-    out.append(f"║   GPU Fan: {BLUE}{BOLD}{gfan:4d} RPM{RESET} {gbar}  (Max ~8000)   ║")
-    out.append(f"║   Fan Controls: {CYAN}auto{RESET} │ {RED}max{RESET} │ {PURPLE}fan <25-100%>{RESET}                      ║")
-    out.append(f"║                                                                ║")
-
-    # Temperatures
-    ct_col = get_temp_color(ctemp)
-    gt_col = get_temp_color(gtemp)
-    out.append(f"║ {BOLD}TEMPERATURES & WORKLOAD{RESET}                                        ║")
-    c_load = m.get("cpu_util", 0.0)
-    m_used = m.get("mem_used_mb", 0)
-    m_tot = m.get("mem_total_mb", 0)
-    m_pct = m.get("mem_util", 0.0)
-    out.append(f"║   CPU:  {ct_col}{BOLD}{ctemp:5.1f} °C{RESET}  │  Load: {c_load:5.1f}% │ RAM: {m_used}MB / {m_tot}MB ({m_pct:.0f}%) ║")
-    out.append(f"║   GPU:  {gt_col}{BOLD}{gtemp:5.1f} °C{RESET}  │  Load: {nv.get('utilization', 0):5d}% │ VRAM: {nv.get('mem_used', 0)}MB / {nv.get('mem_total', 0)}MB      ║")
-    out.append(f"║                                                                ║")
-
-    # Operating Profile
-    prof_color = GREEN if prof == "Whisper / Quiet" else (RED if prof == "Performance" else YELLOW)
-    out.append(f"║ {BOLD}POWER & THERMAL PROFILE{RESET}                                         ║")
-    out.append(f"║   Active Mode: {prof_color}{BOLD}{prof.upper():<16}{RESET} {GRAY}(ACPI: {prof_raw}){RESET}                  ║")
-    out.append(f"║   Modes: 🍃 quiet  │  ⚡ balanced  │  🔥 performance  │  🔋 eco ║")
-    out.append(f"║                                                                ║")
-
-    # Dedicated GPU & Battery
-    out.append(f"║ {BOLD}HARDWARE STATUS{RESET}                                                 ║")
-    out.append(f"║   NVIDIA RTX 3050 Laptop: {nv.get('power', 0.0):.1f}W Power Draw                       ║")
-    if bat["present"]:
-        out.append(f"║   Battery: {bat['capacity']}% ({bat['status']})                                      ║")
-    out.append(f"{RED}{BOLD}╚════════════════════════════════════════════════════════════════╝{RESET}")
-
-    return "\n".join(out)
-
-def main():
-    parser = argparse.ArgumentParser(description="Acer Nitro V 15 Fan & Thermal Manager (NitroSense)")
-    parser.add_argument("command", nargs="?", default="status",
-                        help="Action: status, watch, quiet, whisper, balanced, perf, eco, auto, max, fan <pct>, gui, apply-saved, get-profile")
-    parser.add_argument("speed", nargs="?", type=int, default=None,
-                        help="Fan speed percentage (25-100) when command is fan")
-    parser.add_argument("-w", "--watch", action="store_true", help="Monitor fans and temperatures live")
-    args = parser.parse_args()
-
-    backend = NitroBackend()
-
-    cmd = args.command.lower()
-    if args.watch or cmd == "watch":
+    command = args.command
+    values = args.values
+    args.request = None
+    if command == "fan":
+        if len(values) not in (1, 2):
+            parser.error("expected fan CPU [GPU] with percentages from 25 to 100")
         try:
-            while True:
-                print("\033[H\033[J", end="")
-                print(print_dashboard(backend))
-                print(f"\n{GRAY}Press Ctrl+C to exit monitoring.{RESET}")
-                time.sleep(1.0)
-        except KeyboardInterrupt:
-            print("\nExiting NitroSense monitor.")
-            sys.exit(0)
+            speeds = [int(value) for value in values]
+        except ValueError:
+            parser.error("fan speeds must be whole numbers")
+        if any(not 25 <= value <= 100 for value in speeds):
+            parser.error("fan speeds must be between 25 and 100")
+        args.request = {"fan_mode": "custom", "fan_speed": speeds[0], "gpu_fan_speed": speeds[-1]}
+    elif command == "rules":
+        choices = {**PROFILES, "off": ""}
+        if len(values) != 2 or any(value.lower() not in choices for value in values):
+            parser.error("expected rules AC BATTERY with quiet, balanced, performance, eco or off")
+        args.request = {
+            "ac_profile": choices[values[0].lower()],
+            "battery_profile": choices[values[1].lower()],
+        }
+    elif values:
+        parser.error(f"{command} takes no arguments")
+    elif command in PROFILES:
+        args.request = {"profile": PROFILES[command]}
+    elif command in ("auto", "max"):
+        args.request = {"fan_mode": command}
+    elif command == "apply-saved":
+        args.request = {"restore": True}
+    return args
 
-    elif cmd == "gui":
-        import subprocess
-        subprocess.Popen(["/usr/local/share/nitrosense/gui.py"])
-        sys.exit(0)
 
-    elif cmd == "apply-saved":
-        backend.apply_saved_config()
-        print("✓ Applied saved NitroSense configuration.")
-        sys.exit(0)
+def reading(value, unit=""):
+    if value is None or value == "":
+        return "—"
+    if isinstance(value, float):
+        value = f"{value:.1f}"
+    return f"{value}{unit}"
 
-    elif cmd == "get-profile":
-        prof = backend.get_platform_profile()
-        print(prof.get("normalized", "balanced"))
-        sys.exit(0)
 
-    elif cmd in ["auto", "max"]:
-        ok, res = backend.set_fan_mode(cmd)
-        if ok:
-            print(f"{GREEN}✓ Fan mode set to {BOLD}{cmd.upper()}{RESET}!")
-            time.sleep(0.05)
-            print(print_dashboard(backend))
-        else:
-            print(f"{RED}✗ Failed to set fan mode: {res}{RESET}")
+def pwm_meter(value, chip):
+    if value is None or not sys.stdout.isatty():
+        return ""
+    filled = round(max(0, min(100, value)) / 10)
+    bar = "━" * filled + "·" * (10 - filled)
+    if "NO_COLOR" in os.environ or os.environ.get("TERM") == "dumb":
+        return bar
+    color = 36 if chip == "cpu" else 34
+    return f"\033[{color}m{bar}\033[0m"
 
-    elif cmd == "fan":
-        if args.speed is None:
-            print(f"{YELLOW}Usage: nitrosense fan <percentage (25-100)>{RESET}")
-            sys.exit(1)
-        speed = max(25, min(100, args.speed))
-        ok, res = backend.set_fan_speed(speed)
-        if ok:
-            print(f"{GREEN}✓ Custom fan speed set to {BOLD}{speed}%{RESET}!")
-            time.sleep(0.05)
-            print(print_dashboard(backend))
-        else:
-            print(f"{RED}✗ Failed to set custom fan speed: {res}{RESET}")
 
-    elif cmd in ["quiet", "whisper", "balanced", "perf", "performance", "eco"]:
-        target = "performance" if cmd == "perf" else ("quiet" if cmd == "whisper" else cmd)
-        ok, res = backend.set_platform_profile(target)
-        if ok:
-            print(f"{GREEN}✓ Successfully switched to {BOLD}{target.capitalize()}{RESET}{GREEN} mode!{RESET}")
-            time.sleep(0.05)
-            print(print_dashboard(backend))
-        else:
-            print(f"{RED}✗ Failed to set mode: {res}{RESET}")
-            sys.exit(1)
+def dashboard(m):
+    gpu = m.get("nvidia") or {}
+    battery = m.get("battery") or {}
+    profile = m.get("profile") or {}
+    service = "connected" if m["daemon_active"] else "unavailable (monitor only)"
+    lines = [
+        f"NitroSense · {reading(m.get('model'))}",
+        f"Service    {service}",
+        f"Profile    {reading(profile.get('display'))}  ·  Power {reading(m.get('power_source'))}",
+        f"Fans       {reading(m.get('fan_mode'))}",
+    ]
+    for chip, load in (("cpu", m.get("cpu_util")), ("gpu", gpu.get("utilization"))):
+        duty = m.get(chip + "_pwm_pct")
+        lines.append(
+            f"{chip.upper():<11}{reading(m.get(chip + '_temp'), ' °C'):<12}"
+            f"{reading(load, '%'):<10}{reading(m.get(chip + '_fan_rpm'), ' RPM'):<13}"
+            f"PWM {reading(duty, '%'):<6}{pwm_meter(duty, chip)}".rstrip()
+        )
+    lines.append(f"RAM        {reading(m.get('mem_used_mb'))} / {reading(m.get('mem_total_mb'), ' MB')}"
+                 f"  ({reading(m.get('mem_util'), '%')})")
+    if gpu.get("available"):
+        lines.append(f"Graphics   {reading(gpu.get('name'))}  ·  {reading(gpu.get('power'), ' W')}"
+                     f"  ·  VRAM {reading(gpu.get('mem_used'))} / {reading(gpu.get('mem_total'), ' MB')}")
+    if battery.get("present"):
+        lines.append(f"Battery    {reading(battery.get('capacity'), '%')}  ·  {reading(battery.get('status'))}"
+                     f"  ·  Health {reading(battery.get('health_pct'), '%')}")
+    if m.get("last_error"):
+        lines.append(f"Warning    {m['last_error']}")
+    return "\n".join(lines)
 
+
+def doctor(backend, as_json):
+    service = client.get_state()
+    state = service or backend.get_control_state()
+    choices = (state.get("profile") or {}).get("choices") or []
+    issues = []
+    if not service:
+        issues.append("Cannot reach nitrosensed. Check systemctl status nitrosensed.service.")
+    if not choices:
+        issues.append("No supported platform profiles reported by the kernel.")
+    if not state.get("fan_supported"):
+        issues.append("Fan control unavailable. Check that the Acer hwmon driver exposes PWM controls.")
+    if state.get("last_error"):
+        issues.append(state["last_error"])
+    if as_json:
+        print(json.dumps({"daemon_active": bool(service), "control": state, "issues": issues}))
     else:
-        print(print_dashboard(backend))
-        print(f"\n{GRAY}Commands:{RESET}")
-        print(f"  {BOLD}nitrosense [quiet | whisper | balanced | perf | eco]{RESET}  -> Switch thermal profile")
-        print(f"  {BOLD}nitrosense [auto | max]{RESET}                                -> Auto / Max 100% turbo fan")
-        print(f"  {BOLD}nitrosense fan <25-100>{RESET}                                -> Custom manual fan speed %")
-        print(f"  {BOLD}nitrosense [watch | gui]{RESET}                               -> Live terminal monitor or GUI")
+        print("Service       ", "connected" if service else "unavailable")
+        print("Profiles      ", ", ".join(choices) or "—")
+        print("Fan control   ", "available" if state.get("fan_supported") else "unavailable")
+        print("Separate fans ", "yes" if state.get("independent") else "no")
+        for key in ("ac", "battery"):
+            rule = (state.get(key + "_profile") or "off") if service else "unknown"
+            print(f"{key.upper() + ' rule':<15}{rule}")
+        for issue in issues:
+            print(f"Warning: {issue}")
+    return int(bool(issues))
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    try:
+        if args.command == "gui":
+            os.execv(sys.executable, [sys.executable, str(APP_DIR / "gui.py")])
+            return 0
+        if args.request:
+            ok, message = client.apply(args.request)
+            if args.json:
+                print(json.dumps({"ok": ok, "message": message}))
+            else:
+                print(message, file=sys.stdout if ok else sys.stderr)
+            return 0 if ok else 1
+
+        backend = NitroBackend()
+        if args.command == "doctor":
+            return doctor(backend, args.json)
+        if args.command == "get-profile":
+            profile = backend.get_control_state().get("profile") or {}
+            current = profile.get("normalized")
+            if args.json:
+                print(json.dumps(profile))
+            elif current:
+                print(current)
+            else:
+                print("Platform profile unavailable.", file=sys.stderr)
+            return 0 if current else 1
+
+        while True:
+            service = client.get_state()
+            metrics = backend.get_all_metrics(service)
+            metrics["last_error"] = service.get("last_error") or None
+            if args.json:
+                print(json.dumps(metrics), flush=True)
+            else:
+                if args.command == "watch" and sys.stdout.isatty() and os.environ.get("TERM") != "dumb":
+                    print("\033[H\033[J", end="")
+                print(dashboard(metrics), flush=True)
+            if args.command != "watch":
+                return 0
+            time.sleep(1)
+    except KeyboardInterrupt:
+        return 0
+    except BrokenPipeError:
+        return 0
+    except (OSError, RuntimeError, ValueError) as error:
+        if args.json:
+            print(json.dumps({"ok": False, "message": str(error)}))
+        else:
+            print(f"NitroSense: {error}", file=sys.stderr)
+        return 1
+
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

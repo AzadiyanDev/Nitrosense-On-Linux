@@ -22,3 +22,7 @@ dist/
 build/
 *.egg-info/
 *.shell-extension.zip
+
+# Local RuFlo project memory and orchestration state
+.claude-flow/
+.swarm/

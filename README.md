@@ -1,282 +1,257 @@
 <div align="center">
+  <img src="assets/icon.png" width="128" height="128" alt="NitroSense On Linux icon">
+  <h1>NitroSense On Linux</h1>
+  <p><strong>Modern thermal monitoring, independent dual-fan control, power automation, and GNOME Quick Settings for supported Acer laptops on Linux.</strong></p>
 
-<img src="assets/icon.svg" width="128" height="128" alt="NitroSense Logo" />
+  <p>
+    <img src="https://img.shields.io/badge/Platform-Linux-1b2028?style=flat-square&logo=linux&logoColor=57d5f7" alt="Linux">
+    <img src="https://img.shields.io/badge/UI-GTK4%20%2B%20Libadwaita-1b2028?style=flat-square&logo=gnome&logoColor=51dbab" alt="GTK4 and Libadwaita">
+    <img src="https://img.shields.io/badge/GNOME%20Shell-45%20--%2051-1b2028?style=flat-square&logo=gnome&logoColor=white" alt="GNOME Shell 45-51">
+    <img src="https://img.shields.io/badge/Python-3.9%2B-1b2028?style=flat-square&logo=python&logoColor=57d5f7" alt="Python 3.9+">
+    <img src="https://img.shields.io/badge/License-MIT-e62235?style=flat-square" alt="MIT License">
+  </p>
 
-# NitroSense On Linux
-
-### 🔥 The Ultimate Native Thermal & Fan Control Center for Acer Nitro & Predator Laptops
-
-[![Platform](https://img.shields.io/badge/Platform-Linux-FCC624?style=for-the-badge&logo=linux&logoColor=black)](#)
-[![GNOME](https://img.shields.io/badge/GNOME-45%20to%2051-4A86CF?style=for-the-badge&logo=gnome&logoColor=white)](#)
-[![Supported Distros](https://img.shields.io/badge/Distros-Fedora%20|%20Ubuntu%20|%20Debian%20|%20Arch-E95420?style=for-the-badge)](#)
-[![Python](https://img.shields.io/badge/Python-3.9+-3776AB?style=for-the-badge&logo=python&logoColor=white)](#)
-[![Interface](https://img.shields.io/badge/GUI-GTK4%20%2F%20Libadwaita-007ACC?style=for-the-badge)](#)
-[![License](https://img.shields.io/badge/License-MIT-green.svg?style=for-the-badge)](LICENSE)
-
-[Overview](#-overview) • [Screenshots](#-visual-showcase) • [Features](#-key-features) • [Installation](#-quick-installation) • [CLI Guide](#-cli-reference) • [Architecture](#-architecture)
-
----
-
+  <p>
+    <a href="#whats-new-in-20">What's New</a> •
+    <a href="#screenshots">Screenshots</a> •
+    <a href="#hardware-support">Hardware Support</a> •
+    <a href="#installation">Installation</a> •
+    <a href="#command-line">CLI</a> •
+    <a href="#architecture--tests">Architecture</a>
+  </p>
 </div>
 
-## 📖 Overview
+<br>
 
-**NitroSense On Linux** is an advanced, native hardware control suite engineered specifically for Acer gaming laptops (**Acer Nitro V 15 ANV15-51**, Nitro 5/16/17, and Predator Helios series).
+<p align="center">
+  <img src="assets/screenshots/dashboard-dark.png" alt="NitroSense 2.0 GTK4 Dark Dashboard" width="100%">
+</p>
 
-On Linux, Acer laptops lack official control center software, causing fans to run only on default curves and ACPI thermal profiles to constantly reset back to balanced mode after application closure or power state transitions. **NitroSense On Linux** completely solves these issues with:
-- A modern **Libadwaita / GTK4** dark gaming interface.
-- A native **GNOME Shell Quick Settings & Top-Bar Extension**.
-- A resilient **systemd background daemon (`nitrosensed`)** guaranteeing persistent thermal modes across reboots and sleep/wake cycles.
-- A versatile **CLI & terminal ASCII dashboard** for power users.
-
----
-
-## 📸 Visual Showcase
-
-<div align="center">
-  <table>
-    <tr>
-      <td width="55%" align="center">
-        <b>Modern Libadwaita / GTK4 Interface</b><br/>
-        <sub>Live RPM dials, temperatures, NVIDIA RTX wattage & fan sliders</sub>
-      </td>
-      <td width="45%" align="center">
-        <b>GNOME Quick Settings & Top Bar</b><br/>
-        <sub>Integrated 3-profile switcher & dynamic CPU indicator icon</sub>
-      </td>
-    </tr>
-    <tr>
-      <td align="center">
-        <img src="assets/screenshots/nitrosense-gui.png" alt="NitroSense GUI" width="100%" />
-      </td>
-      <td align="center">
-        <img src="assets/screenshots/quick-settings.png" alt="GNOME Quick Settings" width="100%" />
-      </td>
-    </tr>
-  </table>
-</div>
+<p align="center">
+  <em>NitroSense 2.0 desktop dashboard (rendered with simulated telemetry). Available controls adapt automatically to your laptop, kernel, and Acer WMI driver.</em>
+</p>
 
 ---
 
-## ✨ Key Features
+## What's New in 2.0
 
-### 🎛️ Dual-Fan Hardware Speed Control
-- **Auto**: Dynamic firmware cooling curves that scale with temperatures.
-- **Max (100% Turbo)**: Unleashes maximum dual-fan rotational speed (~7800+ RPM) for heavy gaming, compiling, and rendering.
-- **Custom Manual Slider**: Fine-tune custom fan speed percentage from 25% to 100% with preset quick-jump buttons (30%, 50%, 75%, 100%).
+NitroSense On Linux 2.0 is a ground-up architectural and visual overhaul designed for reliability, native Linux desktop craft, and security:
 
-### ⚡ Operating Thermal Profiles
-- 🔥 **Performance**: Maximum power target, CPU/GPU clock boost, and aggressive cooling headroom.
-- ⚡ **Balanced**: Ideal everyday compromise between acoustic comfort and processing performance.
-- 🍃 **Whisper / Quiet**: Enforces silent fan limits for library, classroom, and office environments.
-- 🔋 **Eco Saver**: Optimizes energy consumption to maximize portable battery life.
-
-### 🛡️ Hardware Persistence Daemon (`nitrosensed`)
-- Runs silently in the background as a lightweight systemd service.
-- **Never reverts to balanced**: Continuously watches the ACPI sysfs node and ensures your chosen mode remains active.
-- Seamlessly survives application closes, system suspend/resume (sleep/wake), and complete power shutdowns.
-- Resolves kernel conflicts and TuneD `throughput-performance` profile crashes on Acer hardware.
-
-### 🧩 Native GNOME Quick Settings Extension
-- Adds a dedicated quick toggle button directly inside GNOME Shell's Quick Settings grid.
-- Expandable popup sub-menu with one-click profile switching and checkmarks:
-  - **Performance**
-  - **Balanced**
-  - **Whisper / Quiet**
-- Shortcut button to open the full graphical interface directly from the menu.
-- **Top-Bar Status Indicator**: Replaces the generic battery icon with a live CPU status indicator positioned right next to your battery:
-  - **Performance**: Tachometer gauge icon (`power-profile-performance-symbolic`).
-  - **Balanced**: Hidden icon (clean top bar, adhering to native GNOME design standards).
-  - **Whisper**: Eco leaf icon (`power-profile-power-saver-symbolic`).
-
-### 📊 Comprehensive Hardware Telemetry
-- Dual-fan rotational speed (RPM) with color-coded live progress meters.
-- CPU & GPU real-time temperatures (°C) and workload percentages (%).
-- Dedicated **NVIDIA GeForce RTX (3050 / 4050 / etc.)** live power draw (Watts) and VRAM usage monitor.
-- System RAM utilization and battery charging status tracking.
-
-### 💻 Feature-Rich CLI & Live TUI
-- Full ASCII terminal dashboard with colored status bars.
-- Live real-time monitoring mode with `nitrosense watch`.
-- Single-command switching for scripts and terminal workflows.
+- **Adaptive GTK 4 & Libadwaita Dashboard** — Scales cleanly from a compact `360px` mini monitor overlay up to `1920px+` widescreen desktops, with full **Dark**, **Light**, **System**, and **High Contrast** theme support.
+- **Live Telemetry & 1-Hour History Charts** — Real-time CPU/GPU temperature and RPM graphing over `5 min`, `15 min`, and `1 h` windows with tabular Min / Avg / Peak stats and one-click UTC CSV export.
+- **Independent Dual-Fan Control** — Choose firmware **Auto**, **Max**, or **Custom** speeds (`25–100%`). Link both fans or tune CPU and GPU independently, save named speed presets, and preview 5-point thermal responses in the **Fan Curve Simulator**. Manual targets are only sent when you click **Apply speed**.
+- **Hardened D-Bus + Polkit Daemon** — Replaces legacy world-writable sysfs/config permissions with a single-writer system service (`org.nitrosense.Control`), Polkit authorization, atomic config writes, `systemd-logind` sleep/resume recovery, and automatic fallback to firmware Auto on partial fan-write failure.
+- **Opt-In Power Automation & Alerts** — Automatically switch profiles on AC/battery transitions and wake, plus optional sustained-temperature desktop notifications.
+- **GNOME Shell 45–51 Quick Settings** — Native Quick Settings toggle synced over D-Bus with an optional top-bar CPU temperature indicator.
+- **Non-Blocking Performance & Automated Tests** — Off-thread sensor polling, cached GPU/battery queries (avoiding unnecessary dGPU wakeups), `nitrosense doctor` diagnostics, and a 47-test automated suite.
 
 ---
 
-## 💻 Hardware & Distro Compatibility
+## Screenshots
 
-### Supported Hardware
-- **Acer Nitro V 15** (ANV15-51)
-- **Acer Nitro 5** (AN515-xx, AN517-xx)
-- **Acer Nitro 16 / 17**
-- **Acer Predator Helios 300 / 16 / 18**
-- Any Acer laptop exposing ACPI platform profiles & `acer-wmi` PWM fan controls.
+### Independent Dual-Fan Control & RPM History
+<p align="center">
+  <img src="assets/screenshots/dashboard-custom-fans.png" alt="Independent CPU and GPU fan control with RPM history" width="100%">
+</p>
 
-### Supported Distributions
-| Distribution Family | Package Manager | Status |
-| :--- | :--- | :--- |
-| **Fedora / RHEL / CentOS / Rocky** | `dnf` / `yum` | ✅ Fully Supported (Includes TuneD Acer ACPI Fix) |
-| **Debian / Ubuntu / Pop!_OS / Linux Mint** | `apt` | ✅ Fully Supported |
-| **Arch Linux / Manjaro / EndeavourOS** | `pacman` | ✅ Fully Supported |
-| **openSUSE Tumbleweed / Leap** | `zypper` | ✅ Fully Supported |
+### Adaptive Light Theme
+<p align="center">
+  <img src="assets/screenshots/dashboard-light.png" alt="NitroSense Light Theme" width="100%">
+</p>
+
+### Fan Curve Simulator & Hardware Diagnostics
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="assets/screenshots/fan-curve-simulator.png" alt="Fan Curve Simulator">
+      <p align="center"><sub><strong>Fan Curve Simulator</strong> — 5-point monotonic PWM preview against live CPU/GPU temperatures with local saved curves.</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="assets/screenshots/hardware-details.png" alt="Hardware Details and Diagnostics">
+      <p align="center"><sub><strong>Hardware &amp; Diagnostics</strong> — Live CPU frequencies, governor, RAM, NVIDIA VRAM/clocks/power, battery health, and service diagnostics.</sub></p>
+    </td>
+  </tr>
+</table>
+
+### Compact Mini Monitor & GNOME Quick Settings
+<table>
+  <tr>
+    <td width="50%" align="center" valign="middle">
+      <img src="assets/screenshots/compact-monitor.png" alt="Compact Mini Monitor" width="360">
+      <p align="center"><sub><strong>Compact Monitor</strong> — Minimal floating HUD for gaming or side-by-side workloads.</sub></p>
+    </td>
+    <td width="50%" align="center" valign="middle">
+      <img src="assets/screenshots/quick-settings.png" alt="GNOME Quick Settings Integration" width="360">
+      <p align="center"><sub><strong>GNOME Quick Settings</strong> — Switch thermal profiles and toggle top-bar CPU temperature right from the system menu.</sub></p>
+    </td>
+  </tr>
+</table>
 
 ---
 
-## 🚀 Quick Installation
+## Quick Start (Monitor Without Installing)
 
-Clone this repository and run the automated universal installer:
+You can inspect hardware capabilities and run the desktop dashboard straight from the repository as your regular user. The GUI requires GTK 4, Libadwaita, PyGObject, and Cairo.
 
-```bash
-git clone https://github.com/AzadiyanDev/Nitrosense-On-Linux.git
-cd Nitrosense-On-Linux
-chmod +x install.sh
-sudo ./install.sh
+```sh
+/usr/bin/python3 bin/nitrosense doctor
+/usr/bin/python3 bin/nitrosense status
+/usr/bin/python3 src/gui.py
 ```
 
-### What the installer handles:
-1. Detects your Linux distribution and installs all required dependencies (`python3-gobject`, `gtk4`, `libadwaita`, etc.).
-2. Installs the `nitrosense` CLI and GUI tools to `/usr/local/bin` and `/usr/local/share/nitrosense`.
-3. Deploys and enables `nitrosensed.service` and systemd sleep/resume power hooks.
-4. Corrects sysfs permissions for unprivileged control.
-5. Deploys the GNOME Shell Quick Settings Extension system-wide.
-6. Registers desktop application shortcuts and SVG icons.
-
-> [!TIP]
-> **GNOME Wayland Users**: In Wayland sessions, newly installed extensions are discovered when GNOME Shell initializes. **Log Out and Log back In** once after installation to load the extension into your top panel.
+When `nitrosensed.service` is not running, the app and CLI gracefully fall back to **read-only monitoring**. A dash (`—`) in the dashboard or `null` in JSON indicates an unavailable sensor; a measured `0` stays `0`.
 
 ---
 
-## ⌨️ CLI Reference
+## Hardware Support
 
-NitroSense includes a powerful command-line interface for terminal users:
+| Subsystem | How NitroSense Detects & Controls It |
+| --- | --- |
+| **Dual Fans** | Acer WMI hwmon device named `acer` exposing `pwm1`, `pwm2`, `pwm1_enable`, and `pwm2_enable`. Writes are verified by reading back both channels. |
+| **Power Profiles** | Kernel ACPI `/sys/firmware/acpi/platform_profile` and advertised `platform_profile_choices` (`quiet`, `balanced`, `performance`, `eco`). Where available, Performance prefers `balanced-performance` for Nitro V 15 compatibility. |
+| **CPU Temperature** | Acer WMI thermal sensor with automatic fallback to `coretemp`, `k10temp`, or `zenpower`. |
+| **Discrete GPU** | Acer WMI GPU sensor plus optional `nvidia-smi` telemetry (utilization, VRAM, power draw, core/memory clocks, driver version). Skips polling while a hybrid NVIDIA dGPU is runtime-suspended. |
+| **Battery** | Primary system battery charge, status, cycle count, and health percentage (`energy_full` / `charge_full` vs. design capacity). |
 
-```bash
-# View the ASCII system status dashboard
-nitrosense
+> **Note:** Built and verified on the **Acer Nitro V 15 (ANV15-51)**. Run `nitrosense doctor` to see exactly what your laptop and kernel expose. Unsupported write controls stay disabled automatically.
 
-# Live real-time terminal monitor
-nitrosense watch
-# or
-nitrosense -w
+---
 
-# Switch operating thermal profiles
-nitrosense perf          # Switch to Performance mode
-nitrosense balanced      # Switch to Balanced mode
-nitrosense quiet         # Switch to Whisper / Quiet mode
-nitrosense eco           # Switch to Eco Saver mode
+## Installation
 
-# Switch fan cooling modes
-nitrosense auto          # Enable dynamic automatic cooling curves
-nitrosense max           # Full 100% turbo cooling (~7800 RPM)
+### 1. Install Dependencies
 
-# Set custom fan speed percentage (25% to 100%)
-nitrosense fan 60        # Set fans to 60% (~4800 RPM)
-nitrosense fan 80        # Set fans to 80% (~6400 RPM)
+System installation requires `systemd`, system D-Bus, an active Polkit authentication agent, Python 3.9+, and the GTK 4 / Libadwaita Python bindings:
 
-# Launch the GTK4 / Libadwaita GUI
+```sh
+# Fedora
+sudo dnf install python3-gobject python3-cairo gtk4 libadwaita polkit
+
+# Debian / Ubuntu
+sudo apt install python3-gi python3-gi-cairo python3-cairo gir1.2-gtk-4.0 gir1.2-adw-1 polkitd pkexec
+
+# Arch Linux
+sudo pacman -S python-gobject python-cairo gtk4 libadwaita polkit
+
+# openSUSE
+sudo zypper install python3-gobject python3-gobject-cairo python3-cairo typelib-Gtk-4_0 typelib-Adw-1 polkit
+```
+
+### 2. Run the Installer
+
+```sh
+sudo bash ./install.sh
+nitrosense doctor
 nitrosense gui
+```
 
-# Check current active profile
-nitrosense get-profile
+The installer:
+- Installs `nitrosense` and `nitrosensed` under `/usr/local/bin` and modules under `/usr/local/share/nitrosense`
+- Installs the desktop launcher, high-resolution `512×512` app icon, D-Bus policy, Polkit policy, and hardened `nitrosensed.service`
+- Installs the optional GNOME Shell extension (`nitrosense-quicksettings@azadiyan`) system-wide
+- Does **not** modify distribution TuneD profiles or install third-party power managers
+
+Run the GUI and CLI as your normal user—Polkit prompts for authorization only when changing hardware settings.
+
+<details>
+<summary><strong>Upgrading from v1? Read these notes</strong></summary>
+
+- **Legacy config isolation:** World-writable v1 `/etc/nitrosense` directories are automatically quarantined under `/etc/nitrosense-legacy.*`. Re-select your preferred settings inside NitroSense 2.0.
+- **Sysfs cleanup:** Legacy `tmpfiles.d` rules and sleep hooks are removed automatically. Reboot once after upgrading to clear any old runtime sysfs permission overrides.
+- **GNOME Shell extension:** If you previously had a per-user v1 extension in `~/.local/share/gnome-shell/extensions/nitrosense-quicksettings@azadiyan`, move or remove it so the new system-wide v2 copy takes effect after logging out and back in.
+- **Enable Quick Settings:** Enable **NitroSense Quick Settings** in GNOME Extensions. Toggle **CPU temperature in top bar** from inside the NitroSense Quick Settings menu if desired.
+
+</details>
+
+---
+
+## Using the Dashboard
+
+- **Monitoring & System Overview** — View live CPU/GPU temperatures, utilization bars, measured RPM, RAM, GPU power draw, and battery level. Open **Hardware** for detailed frequencies, governor, VRAM, clocks, battery health/cycles, and service diagnostics.
+- **History & CSV Export** — Switch between **°C** and **RPM** across `5 min`, `15 min`, or `1 h` windows. CPU is drawn solid cyan and GPU dashed mint; missing readings leave clean gaps. Export the visible range to UTC-timestamped CSV.
+- **Fan Control** — Switch between **Auto**, **Max**, and **Custom**. In Custom mode, link both fans or adjust CPU and GPU sliders independently, load quick percentage shortcuts (`30%`, `50%`, `75%`, `100%`), and manage named **Saved speeds**. Nothing is written until you click **Apply speed**. Manual speeds persist across restarts and suspend/resume until you return to **Auto**.
+- **Settings, Power Rules & Alerts** — Pick System/Dark/Light appearance, configure optional sustained-heat alerts (triggered after 10 seconds above threshold while monitoring is open), and opt in to automatic AC/battery profile switching.
+- **Fan Curve Simulator** — Accessible from Settings: edit a 5-point monotonic PWM curve, save named curves locally, and preview target speeds against live CPU and GPU temperatures *(preview-only; does not write to fans)*.
+
+User preferences, presets, and simulated curves are stored per-user in `$XDG_CONFIG_HOME/nitrosense` (`~/.config/nitrosense`). System hardware settings live in `/etc/nitrosense/config.json`.
+
+---
+
+## Command Line
+
+| Command | Description |
+| --- | --- |
+| `nitrosense` / `nitrosense status [--json]` | Display a live telemetry snapshot |
+| `nitrosense watch` / `nitrosense -w --json` | Continuously stream snapshots (NDJSON with `--json`) |
+| `nitrosense doctor [--json]` | Verify daemon connectivity, capabilities, and hardware support |
+| `nitrosense get-profile [--json]` | Print the active normalized ACPI power profile |
+| `nitrosense quiet` / `balanced` / `performance` / `eco` | Switch ACPI power profile (aliases: `whisper`, `perf`) |
+| `nitrosense auto` / `nitrosense max` | Set firmware automatic or maximum fan cooling |
+| `nitrosense fan 55` / `nitrosense fan 55 65` | Set both fans or CPU and GPU independently (`25–100%`) |
+| `nitrosense rules performance eco` | Configure automatic AC and battery profiles (use `off` to disable) |
+| `nitrosense apply-saved` | Re-apply saved hardware configuration |
+| `nitrosense gui` | Launch the GTK 4 desktop dashboard |
+
+Control commands support `--json` and exit non-zero on error. For service logs, inspect `systemctl status nitrosensed.service` or `journalctl -u nitrosensed.service -b`.
+
+---
+
+## Architecture & Tests
+
+```text
+  GTK 4 Dashboard        GNOME Quick Settings        CLI (nitrosense)
+         │                        │                         │
+         └────────────────────────┼─────────────────────────┘
+                                  │
+                     System D-Bus + Polkit Auth
+                      (org.nitrosense.Control)
+                                  │
+                        nitrosensed.service
+                 (Single Writer · logind Resume Hook)
+                                  │
+          ┌───────────────────────┼───────────────────────┐
+          │                       │                       │
+     Acer WMI PWM           ACPI Platform           Read-Only Telemetry
+   (Dual Fan Control)         Profiles          (hwmon · nvidia-smi · UPower)
+```
+
+- All hardware writes pass through `org.nitrosense.Control`, validated before Polkit authorization, serialized on the service main loop, verified by read-back, and saved atomically.
+- GUI sensor sampling runs off the GTK main thread and pauses automatically while minimized or unmapped.
+
+### Running the Test Suite
+
+Run all 47 automated tests (mocked hardware sysfs tree, private D-Bus with simulated Polkit authority, offscreen GTK 4 layout/resizing checks, GNOME extension mocks, and staged `DESTDIR` install/upgrade/uninstall tests):
+
+```sh
+bash tests/run.sh -v
+```
+
+You can also inspect staged packaging without touching your live system:
+
+```sh
+stage=$(mktemp -d)
+DESTDIR="$stage" bash ./install.sh
+DESTDIR="$stage" bash ./uninstall.sh
 ```
 
 ---
 
-## 🏗️ Architecture
+## Uninstallation
 
-```
-┌──────────────────────────────────────────────────────────┐
-│                   User Interfaces                        │
-│   [GNOME Quick Settings]    [Libadwaita GUI]   [CLI TUI] │
-└───────────────┬───────────────────┬────────────────┬─────┘
-                │                   │                │
-                ▼                   ▼                ▼
-┌──────────────────────────────────────────────────────────┐
-│                 NitroSense Python Core                   │
-│               (/usr/local/share/nitrosense)              │
-│       • Config Manager: /etc/nitrosense/config.json      │
-│       • TuneD Profile Synchronizer (throughput-perf)     │
-└─────────────────────────────┬────────────────────────────┘
-                              │
-                              ▼
-┌──────────────────────────────────────────────────────────┐
-│          Background Daemon (nitrosensed.service)         │
-│       • Enforces persistence across sleep/wake/reboots   │
-│       • Auto-corrects unauthorized profile reverts       │
-└─────────────────────────────┬────────────────────────────┘
-                              │
-                              ▼
-┌──────────────────────────────────────────────────────────┐
-│                    Linux Kernel & Sysfs                  │
-│       • /sys/firmware/acpi/platform_profile              │
-│       • /sys/devices/platform/acer-wmi/hwmon/hwmonX/     │
-│       • Embedded Controller (EC) PWM Fan Registers       │
-└──────────────────────────────────────────────────────────┘
+Switch fans back to **Auto** first if you want firmware-managed cooling before removing the service:
+
+```sh
+# Remove program files while keeping /etc/nitrosense/config.json
+sudo bash ./uninstall.sh
+
+# Remove program files AND trusted system configuration
+sudo bash ./uninstall.sh --purge
 ```
 
----
-
-## 🗂️ Repository Structure
-
-```
-Nitrosense-On-Linux/
-├── bin/
-│   ├── nitrosense                 # CLI Controller executable
-│   └── nitrosensed                # Background persistence daemon
-├── src/
-│   ├── backend.py                 # Core hardware interface (ACPI & WMI)
-│   └── gui.py                     # Modern Libadwaita / GTK4 GUI
-├── extension/
-│   └── nitrosense-quicksettings@azadiyan/
-│       ├── metadata.json          # GNOME Shell extension metadata
-│       └── extension.js           # Quick Settings & Top Bar integration
-├── systemd/
-│   ├── nitrosensed.service        # Systemd unit for hardware persistence
-│   ├── nitrosense-sleep.sh        # Suspend/Resume power hook
-│   └── nitro-platform-profile.conf # Permissions configuration for sysfs
-├── desktop/
-│   ├── nitrosense.desktop         # FreeDesktop Application shortcut
-│   └── nitrosense.svg             # Vector application icon
-├── assets/
-│   ├── icon.svg                   # Project logo
-│   └── screenshots/               # Documentation screenshots
-├── install.sh                     # Universal one-command installer
-├── uninstall.sh                   # Clean uninstaller
-├── LICENSE                        # MIT License
-└── README.md                      # Comprehensive documentation
-```
-
----
-
-## 🗑️ Uninstallation
-
-To completely remove NitroSense and its background services:
-
-```bash
-cd Nitrosense-On-Linux
-chmod +x uninstall.sh
-sudo ./uninstall.sh
-```
-
----
-
-## 🤝 Contributing
-
-Contributions, issues, and feature requests are welcome! Feel free to check the [issues page](https://github.com/AzadiyanDev/Nitrosense-On-Linux/issues).
-
-1. Fork the Project
-2. Create your Feature Branch (`git checkout -b feature/AmazingFeature`)
-3. Commit your Changes (`git commit -m 'Add some AmazingFeature'`)
-4. Push to the Branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
-
----
-
-## 📄 License
-
-Distributed under the **MIT License**. See [LICENSE](LICENSE) for more information.
+User preferences (`~/.config/nitrosense`) and any quarantined legacy backups are left untouched.
 
 ---
 
 <div align="center">
-  <b>Developed with ❤️ for the Linux Gaming Community by <a href="https://github.com/AzadiyanDev">AzadiyanDev</a></b>
+  <sub>Released under the <a href="LICENSE">MIT License</a>.</sub>
 </div>

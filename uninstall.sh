@@ -1,71 +1,36 @@
 #!/usr/bin/env bash
-# ==============================================================================
-# NitroSense On Linux - Uninstaller
-# ==============================================================================
+# Keep settings by default. Pass --purge to remove the trusted configuration.
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+source ./data/packaging.sh
+[[ $# == 0 || ( $# == 1 && $1 == --purge ) ]] || fail 'Usage: uninstall.sh [--purge]'
 
-set -e
-
-BOLD="\033[1m"
-RESET="\033[0m"
-RED="\033[38;5;196m"
-GREEN="\033[38;5;46m"
-YELLOW="\033[38;5;220m"
-CYAN="\033[38;5;51m"
-
-if [ "$EUID" -ne 0 ]; then
-    echo -e "${RED}[ERROR] This uninstaller must be run as root.${RESET}"
-    echo -e "${YELLOW}Please run:${RESET} sudo ./uninstall.sh"
-    exit 1
+if [[ -z $root && -f $unit ]]; then
+    systemctl disable --now nitrosensed.service
 fi
 
-REAL_USER="${SUDO_USER:-$USER}"
-USER_HOME=$(getent passwd "$REAL_USER" | cut -d: -f6)
-EXTENSION_UUID="nitrosense-quicksettings@azadiyan"
-
-echo -e "${CYAN}▶ Stopping and disabling background daemon...${RESET}"
-systemctl stop nitrosensed.service 2>/dev/null || true
-systemctl disable nitrosensed.service 2>/dev/null || true
-
-echo -e "${CYAN}▶ Removing systemd units & hooks...${RESET}"
-rm -f /etc/systemd/system/nitrosensed.service
-rm -f /usr/lib/systemd/system-sleep/nitrosense-sleep.sh
-rm -f /etc/tmpfiles.d/nitro-platform-profile.conf
-systemctl daemon-reload
-
-echo -e "${CYAN}▶ Removing binaries and application files...${RESET}"
-rm -f /usr/local/bin/nitrosense
-rm -f /usr/local/bin/nitrosensed
-rm -rf /usr/local/share/nitrosense
-rm -f /usr/local/share/applications/nitrosense.desktop
-rm -f /usr/local/share/icons/hicolor/scalable/apps/nitrosense.svg
-
-if command -v update-desktop-database &>/dev/null; then
-    update-desktop-database /usr/local/share/applications || true
-fi
-if command -v gtk-update-icon-cache &>/dev/null; then
-    gtk-update-icon-cache -f /usr/local/share/icons/hicolor || true
+cache="$root/usr/local/share/nitrosense/__pycache__"
+package_file() {
+    rm -f -- "$root$3"
+    if [[ $2 == src/*.py && -d $cache && ! -L $cache ]]; then
+        local module=${2##*/}
+        rm -f -- "$cache/${module%.py}".cpython-*.pyc
+    fi
+}
+package_files
+remove_legacy_files
+rmdir -- "$cache" "$root/usr/local/share/nitrosense" "$root/usr/share/gnome-shell/extensions/$uuid" 2>/dev/null || :
+if [[ ${1:-} == --purge ]]; then
+    trusted_config || fail 'Refusing to purge untrusted configuration.'
+    rm -f -- "$conf/config.json"
+    rmdir -- "$conf" 2>/dev/null || :
 fi
 
-echo -e "${CYAN}▶ Removing GNOME Shell extension...${RESET}"
-rm -rf "/usr/share/gnome-shell/extensions/$EXTENSION_UUID"
-if [ -n "$USER_HOME" ]; then
-    rm -rf "$USER_HOME/.local/share/gnome-shell/extensions/$EXTENSION_UUID"
-    sudo -u "$REAL_USER" python3 -c "
-import subprocess, ast
-try:
-    res = subprocess.run(['gsettings', 'get', 'org.gnome.shell', 'enabled-extensions'], capture_output=True, text=True)
-    if res.returncode == 0:
-        val = res.stdout.strip()
-        arr = ast.literal_eval(val) if val.startswith('[') else []
-        if '$EXTENSION_UUID' in arr:
-            arr.remove('$EXTENSION_UUID')
-            subprocess.run(['gsettings', 'set', 'org.gnome.shell', 'enabled-extensions', str(arr)])
-except Exception:
-    pass
-" 2>/dev/null || true
+if [[ -z $root ]]; then
+    systemctl daemon-reload
+    command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -f -t /usr/local/share/icons/hicolor || true
+    command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/local/share/applications || true
+    echo 'NitroSense removed. Log out and back in to refresh GNOME Shell.'
+else
+    printf 'Removed staged NitroSense files from %s.\n' "$root"
 fi
-
-# Ask or remove config
-rm -rf /etc/nitrosense
-
-echo -e "\n${GREEN}${BOLD}✓ NitroSense On Linux has been completely uninstalled.${RESET}\n"
