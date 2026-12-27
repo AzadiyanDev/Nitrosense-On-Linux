@@ -134,7 +134,11 @@ def doctor(backend, as_json):
     service = client.get_state()
     state = service or backend.get_control_state()
     choices = (state.get("profile") or {}).get("choices") or []
+    driver = backend.get_driver_status()
+    if not isinstance(driver, dict):
+        driver = None
     issues = []
+    hints = []
     if not service:
         issues.append("Cannot reach nitrosensed. Check systemctl status nitrosensed.service.")
     if not choices:
@@ -143,18 +147,40 @@ def doctor(backend, as_json):
         issues.append("Fan control unavailable. Check that the Acer hwmon driver exposes PWM controls.")
     if state.get("last_error"):
         issues.append(state["last_error"])
+    if (not choices or not state.get("fan_supported")) and driver and driver.get("module_loaded"):
+        if driver.get("predator_v4") is False or not driver.get("pwm_cap_forced"):
+            hints.append(
+                "acer_wmi is loaded without predator_v4=1 / force_caps=0x1e00. "
+                "Re-run 'sudo bash ./install.sh' or add 'options acer_wmi predator_v4=1 force_caps=0x1e00' "
+                "to /etc/modprobe.d/nitrosense-acer-wmi.conf and reload acer_wmi (or reboot)."
+            )
     if as_json:
-        print(json.dumps({"daemon_active": bool(service), "control": state, "issues": issues}))
+        payload = {"daemon_active": bool(service), "control": state, "issues": issues}
+        if driver is not None:
+            payload["driver"] = driver
+        if hints:
+            payload["hints"] = hints
+        print(json.dumps(payload))
     else:
         print("Service       ", "connected" if service else "unavailable")
         print("Profiles      ", ", ".join(choices) or "—")
         print("Fan control   ", "available" if state.get("fan_supported") else "unavailable")
         print("Separate fans ", "yes" if state.get("independent") else "no")
+        if driver is not None:
+            if driver.get("module_loaded"):
+                pv4 = "on" if driver.get("predator_v4") else ("off" if driver.get("predator_v4") is False else "unknown")
+                caps = driver.get("force_caps")
+                caps_txt = hex(caps) if isinstance(caps, int) and caps >= 0 else "default"
+                print(f"Driver         acer_wmi (predator_v4={pv4}, force_caps={caps_txt})")
+            else:
+                print("Driver         acer_wmi not loaded")
         for key in ("ac", "battery"):
             rule = (state.get(key + "_profile") or "off") if service else "unknown"
             print(f"{key.upper() + ' rule':<15}{rule}")
         for issue in issues:
             print(f"Warning: {issue}")
+        for hint in hints:
+            print(f"Hint: {hint}")
     return int(bool(issues))
 
 

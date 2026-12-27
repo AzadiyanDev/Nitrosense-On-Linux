@@ -263,3 +263,28 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(m["gpu_fan_rpm"], 0)
         self.put(self.backend.proc / "stat", "cpu 20 0 0 20 0 0 0 0 10 0")
         self.assertEqual(self.backend.get_cpu_utilization(), 50)
+
+    def test_driver_status_inspection(self):
+        self.assertEqual(self.backend.get_driver_status(), {
+            "module_loaded": False,
+            "predator_v4": None,
+            "force_caps": None,
+            "pwm_cap_forced": False,
+        })
+        params = self.backend.sys / "module/acer_wmi/parameters"
+        self.put(params / "predator_v4", "N")
+        self.put(params / "force_caps", "-1")
+        self.assertEqual(self.backend.get_driver_status(), {
+            "module_loaded": True,
+            "predator_v4": False,
+            "force_caps": -1,
+            "pwm_cap_forced": False,
+        })
+        self.put(params / "predator_v4", "Y")
+        self.put(params / "force_caps", "7680")
+        self.assertEqual(self.backend.get_driver_status(), {
+            "module_loaded": True,
+            "predator_v4": True,
+            "force_caps": 0x1e00,
+            "pwm_cap_forced": True,
+        })

@@ -231,6 +231,26 @@ class NitroBackend:
         cpu, gpu = (round(v * 100 / 255) if v is not None else None for v in speeds)
         return mode, cpu, gpu, supported
 
+    def get_driver_status(self):
+        """Inspect loaded acer_wmi module parameters without requiring root."""
+        mod = self.sys / "module/acer_wmi"
+        loaded = mod.is_dir()
+        predator_raw = _read(mod / "parameters/predator_v4") if loaded else None
+        predator_v4 = (predator_raw.lower() in ("y", "1", "true")
+                       if predator_raw is not None else None)
+        caps_raw = _read(mod / "parameters/force_caps") if loaded else None
+        try:
+            force_caps = int(caps_raw, 0) if caps_raw is not None else None
+        except ValueError:
+            force_caps = None
+        return {
+            "module_loaded": loaded,
+            "predator_v4": predator_v4,
+            "force_caps": force_caps,
+            "pwm_cap_forced": bool(force_caps is not None and force_caps >= 0
+                                   and (force_caps & 0x1000)),
+        }
+
     def get_control_state(self):
         device = self._acer()
         mode, cpu, gpu, supported = self._fan_state(device)

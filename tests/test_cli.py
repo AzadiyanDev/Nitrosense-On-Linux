@@ -117,6 +117,26 @@ class CliTests(unittest.TestCase):
         self.backend.get_all_metrics.assert_not_called()
         self.client.apply.assert_not_called()
 
+    def test_doctor_emits_acer_wmi_hint_when_predator_v4_disabled(self):
+        self.client.get_state.return_value = {
+            "profile": {"normalized": None, "choices": []},
+            "fan_supported": False, "independent": False,
+        }
+        self.backend.get_driver_status.return_value = {
+            "module_loaded": True, "predator_v4": False,
+            "force_caps": -1, "pwm_cap_forced": False,
+        }
+        code, out, err = self.invoke("doctor")
+        self.assertEqual((code, err), (1, ""))
+        self.assertIn("acer_wmi (predator_v4=off, force_caps=default)", out)
+        self.assertIn("Hint:", out)
+        self.assertIn("predator_v4=1 force_caps=0x1e00", out)
+        code, out, err = self.invoke("doctor --json")
+        self.assertEqual((code, err), (1, ""))
+        report = json.loads(out)
+        self.assertEqual(report["driver"]["predator_v4"], False)
+        self.assertEqual(len(report["hints"]), 1)
+
     def test_profile_is_read_locally_even_without_daemon(self):
         self.backend.get_control_state.return_value = {"profile": {"normalized": "eco"}}
         self.assertEqual(self.invoke("get-profile"), (0, "eco\n", ""))

@@ -219,3 +219,22 @@ class PackagingTests(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 self.run_script(script)
             self.assertEqual(list(outside.iterdir()), [])
+
+    def test_installer_flags_and_driver_config_cleanup(self):
+        self.run_script("install.sh", "--no-deps", "--no-driver")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.run_script("install.sh", "--bogus-flag")
+        modprobe_dir = self.root / "etc/modprobe.d"
+        modules_load_dir = self.root / "etc/modules-load.d"
+        modprobe_dir.mkdir(parents=True)
+        modules_load_dir.mkdir(parents=True)
+        managed_mod = modprobe_dir / "nitrosense-acer-wmi.conf"
+        managed_load = modules_load_dir / "nitrosense-acer-wmi.conf"
+        user_mod = modprobe_dir / "acer_wmi.conf"
+        managed_mod.write_text("options acer_wmi predator_v4=1 force_caps=0x1e00\n")
+        managed_load.write_text("acer_wmi\n")
+        user_mod.write_text("options acer_wmi predator_v4=1\n")
+        self.run_script("uninstall.sh")
+        self.assertFalse(managed_mod.exists())
+        self.assertFalse(managed_load.exists())
+        self.assertTrue(user_mod.exists())

@@ -43,7 +43,7 @@ NitroSense On Linux 2.0 is a ground-up architectural and visual overhaul designe
 - **Hardened D-Bus + Polkit Daemon** — Replaces legacy world-writable sysfs/config permissions with a single-writer system service (`org.nitrosense.Control`), Polkit authorization, atomic config writes, `systemd-logind` sleep/resume recovery, and automatic fallback to firmware Auto on partial fan-write failure.
 - **Opt-In Power Automation & Alerts** — Automatically switch profiles on AC/battery transitions and wake, plus optional sustained-temperature desktop notifications.
 - **GNOME Shell 45–51 Quick Settings** — Native Quick Settings toggle synced over D-Bus with an optional top-bar CPU temperature indicator.
-- **Non-Blocking Performance & Automated Tests** — Off-thread sensor polling, cached GPU/battery queries (avoiding unnecessary dGPU wakeups), `nitrosense doctor` diagnostics, and a 47-test automated suite.
+- **Non-Blocking Performance & Automated Tests** — Off-thread sensor polling, cached GPU/battery queries (avoiding unnecessary dGPU wakeups), `nitrosense doctor` diagnostics, and a 50-test automated suite.
 
 ---
 
@@ -119,39 +119,52 @@ When `nitrosensed.service` is not running, the app and CLI gracefully fall back 
 
 ## Installation
 
-### 1. Install Dependencies
-
-System installation requires `systemd`, system D-Bus, an active Polkit authentication agent, Python 3.9+, and the GTK 4 / Libadwaita Python bindings:
-
-```sh
-# Fedora
-sudo dnf install python3-gobject python3-cairo gtk4 libadwaita polkit
-
-# Debian / Ubuntu
-sudo apt install python3-gi python3-gi-cairo python3-cairo gir1.2-gtk-4.0 gir1.2-adw-1 polkitd pkexec
-
-# Arch Linux
-sudo pacman -S python-gobject python-cairo gtk4 libadwaita polkit
-
-# openSUSE
-sudo zypper install python3-gobject python3-gobject-cairo python3-cairo typelib-Gtk-4_0 typelib-Adw-1 polkit
-```
-
-### 2. Run the Installer
+### Quick Install (Recommended)
 
 ```sh
 sudo bash ./install.sh
+```
+
+On supported distributions (`apt`, `dnf`, `pacman`, `zypper`, `eopkg`), `install.sh` automatically:
+1. **Installs missing runtime dependencies** (Python 3, PyGObject, Cairo GI bindings, GTK 4, Libadwaita, Adwaita icons, and Polkit) if they are not already present. Pass `--no-deps` to skip package installation.
+2. **Configures the `acer_wmi` kernel module** on Acer Nitro and Predator laptops when ACPI profiles or Acer fan PWM controls are not yet exposed by default — probing `predator_v4=1` first and adding `force_caps=0x1e00` only when it unlocks additional capabilities (such as dual-fan PWM on Linux 6.15+), then persisting the winning options in `/etc/modprobe.d/nitrosense-acer-wmi.conf` and `/etc/modules-load.d/nitrosense-acer-wmi.conf` without overwriting any existing user-created `/etc/modprobe.d/acer_wmi.conf`. Pass `--no-driver` to skip kernel module configuration.
+3. **Installs NitroSense files & hardened service** (`nitrosense`, `nitrosensed`, D-Bus policy, Polkit action, desktop launcher, `512×512` icon, and `nitrosensed.service`).
+4. **Installs and enables the GNOME Shell Quick Settings extension** (`nitrosense-quicksettings@azadiyan`) automatically when GNOME Shell is present (log out and back in once on GNOME Wayland to load it into the top-right Quick Settings menu; cleanly skipped on KDE, XFCE, Cinnamon, or wlroots desktops).
+5. **Runs `nitrosense doctor`** so you can verify service, profile, driver, and fan support immediately.
+
+Run the GUI and CLI as your normal user—Polkit prompts for authorization only when changing hardware settings:
+
+```sh
 nitrosense doctor
 nitrosense gui
 ```
 
-The installer:
-- Installs `nitrosense` and `nitrosensed` under `/usr/local/bin` and modules under `/usr/local/share/nitrosense`
-- Installs the desktop launcher, high-resolution `512×512` app icon, D-Bus policy, Polkit policy, and hardened `nitrosensed.service`
-- Installs the optional GNOME Shell extension (`nitrosense-quicksettings@azadiyan`) system-wide
-- Does **not** modify distribution TuneD profiles or install third-party power managers
+<details>
+<summary><strong>Manual dependency installation &amp; driver notes</strong></summary>
 
-Run the GUI and CLI as your normal user—Polkit prompts for authorization only when changing hardware settings.
+If you use `--no-deps` or run directly from the repository without installing:
+
+```sh
+# Fedora / RHEL / Nobara
+sudo dnf install python3-gobject python3-cairo gtk4 libadwaita adwaita-icon-theme polkit
+
+# Debian / Ubuntu / Linux Mint / Pop!_OS
+sudo apt install python3-gi python3-gi-cairo python3-cairo gir1.2-gtk-4.0 gir1.2-adw-1 adwaita-icon-theme polkitd pkexec
+
+# Arch Linux / Manjaro / CachyOS / EndeavourOS
+sudo pacman -S python-gobject python-cairo gtk4 libadwaita adwaita-icon-theme polkit
+
+# openSUSE Tumbleweed / Leap
+sudo zypper install python3-gobject python3-gobject-cairo python3-gobject-Gdk python3-cairo typelib-1_0-Gtk-4_0 typelib-1_0-Adw-1 adwaita-icon-theme polkit
+
+# Solus
+sudo eopkg install python-gobject python-cairo gtk4 libadwaita adwaita-icon-theme polkit
+```
+
+- **Kernel driver requirements:** Mainline `acer_wmi` added `predator_v4` profiles in Linux 6.8+ and native hwmon PWM fan controls in Linux 6.15+. Many Nitro models (such as the **Acer Nitro ANV15-51**) are not in the upstream kernel DMI whitelist and require `predator_v4=1 force_caps=0x1e00`, which `install.sh` configures automatically.
+- **No third-party power manager overrides:** NitroSense does **not** modify distribution TuneD profiles or install third-party power managers.
+
+</details>
 
 <details>
 <summary><strong>Upgrading from v1? Read these notes</strong></summary>
@@ -159,7 +172,7 @@ Run the GUI and CLI as your normal user—Polkit prompts for authorization only 
 - **Legacy config isolation:** World-writable v1 `/etc/nitrosense` directories are automatically quarantined under `/etc/nitrosense-legacy.*`. Re-select your preferred settings inside NitroSense 2.0.
 - **Sysfs cleanup:** Legacy `tmpfiles.d` rules and sleep hooks are removed automatically. Reboot once after upgrading to clear any old runtime sysfs permission overrides.
 - **GNOME Shell extension:** If you previously had a per-user v1 extension in `~/.local/share/gnome-shell/extensions/nitrosense-quicksettings@azadiyan`, move or remove it so the new system-wide v2 copy takes effect after logging out and back in.
-- **Enable Quick Settings:** Enable **NitroSense Quick Settings** in GNOME Extensions. Toggle **CPU temperature in top bar** from inside the NitroSense Quick Settings menu if desired.
+- **Top-bar temperature:** Toggle **CPU temperature in top bar** from inside the NitroSense Quick Settings menu if desired.
 
 </details>
 
@@ -220,7 +233,7 @@ Control commands support `--json` and exit non-zero on error. For service logs, 
 
 ### Running the Test Suite
 
-Run all 47 automated tests (mocked hardware sysfs tree, private D-Bus with simulated Polkit authority, offscreen GTK 4 layout/resizing checks, GNOME extension mocks, and staged `DESTDIR` install/upgrade/uninstall tests):
+Run all 50 automated tests (mocked hardware sysfs tree, private D-Bus with simulated Polkit authority, offscreen GTK 4 layout/resizing checks, GNOME extension mocks, and staged `DESTDIR` install/upgrade/uninstall tests):
 
 ```sh
 bash tests/run.sh -v

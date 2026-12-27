@@ -14,7 +14,8 @@ if [[ -n $root ]]; then
     [[ $root != / ]] || fail 'Refusing / as a staging directory.'
     mkdir -p -- "$root"
     # Never follow links out of a staging tree, even when removing old files.
-    for directory in etc/systemd/system etc/tmpfiles.d usr/lib/systemd/system-sleep \
+    for directory in etc/systemd/system etc/tmpfiles.d etc/modprobe.d etc/modules-load.d \
+        usr/lib/systemd/system-sleep \
         usr/local/bin usr/local/share/{applications,nitrosense,icons/hicolor/scalable/apps,icons/hicolor/512x512/apps} \
         usr/share/{dbus-1/system.d,polkit-1/actions,gnome-shell/extensions/"$uuid"}; do
         [[ $(realpath -m -- "$root/$directory") == "$root/$directory" ]] ||
@@ -27,6 +28,8 @@ fi
 
 conf="$root/etc/nitrosense"
 unit="$root/etc/systemd/system/nitrosensed.service"
+modprobe_conf="$root/etc/modprobe.d/nitrosense-acer-wmi.conf"
+modules_load_conf="$root/etc/modules-load.d/nitrosense-acer-wmi.conf"
 
 # Avoid silently trusting a v1 world-writable configuration, link or special file.
 trusted_config() {
